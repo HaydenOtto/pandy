@@ -39,7 +39,8 @@ import kotlinx.coroutines.launch
  * project open it shows that project and what can be done with it. [printer] is the connected printer, for its state.
  */
 @Composable
-fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Printer? = null) {
+fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Printer? = null,
+         samples: List<Pair<String, suspend () -> io.github.gccammelli.pandy.studio.model.Mesh>> = Samples.all) {
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     var engineSheet by remember { mutableStateOf(false) }
@@ -93,7 +94,7 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
         T(if (open) "Add a sample" else "Nothing to print yet? Try one of these", 15.sp, C.Sub, FontWeight.Medium, Modifier.padding(start = 4.dp))
         Gap(8.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Samples.all.forEach { (name, load) ->
+            samples.forEach { (name, load) ->
                 // Undispatched: a sample that is drawn on the spot is on the plate before the tap returns; Benchy is read from the app first.
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(enabled = loadingSample == null) {
                     if (loadingSample != null) return@clickable // a second tap, before the tile has been drawn as busy
@@ -102,9 +103,8 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
                         try {
                             val mesh = load()
                             studio.addSample(name, mesh); StudioSession.showPlate(nav)
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e // the screen was left while it was read
                             StudioSession.notice = "Couldn't open $name: ${e.message ?: e}"
                         } finally {
                             loadingSample = null

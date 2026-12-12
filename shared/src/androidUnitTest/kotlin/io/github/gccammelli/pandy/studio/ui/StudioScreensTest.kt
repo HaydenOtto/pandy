@@ -344,6 +344,32 @@ class StudioScreensTest {
         compose.runOnIdle { assertEquals(listOf("Pandy", "Benchy"), studio.scene.objects.map { it.name }); assertEquals(StudioScreen.Plate, n.current) }
     }
 
+    @Test fun aSampleThatIsSlowOrFailsToLoadIsAddedOnceOrSaidSo() {
+        val n = StudioNav()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var loads = 0
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        val samples = listOf<Pair<String, suspend () -> io.github.gccammelli.pandy.studio.model.Mesh>>(
+            "Slow" to { loads++; gate.await(); Shapes.box(10f, 10f, 10f) },
+            "Broken" to { error("no such file") },
+            "Never" to { kotlinx.coroutines.awaitCancellation() },
+        )
+        show { if (shown.value) Home(studio, n, samples = samples) }
+        text("Broken").performClick()
+        text("Couldn't open Broken: no such file").assertExists()
+        compose.runOnIdle { assertTrue(studio.scene.allObjects.isEmpty()); assertEquals(StudioScreen.Home, n.current) }
+        // Tapped twice, and another tile tapped, while it is being read: it lands on the plate once.
+        text("Slow").performClick(); text("Slow").performClick(); text("Broken").performClick()
+        compose.runOnIdle { assertEquals(1, loads); assertTrue(studio.scene.allObjects.isEmpty()); gate.complete(Unit) }
+        compose.waitUntil(5000) { studio.scene.allObjects.size == 1 }
+        compose.runOnIdle { assertEquals(listOf("Slow"), studio.scene.allObjects.map { it.name }); assertEquals(StudioScreen.Plate, n.current); n.back() }
+        // Leaving the screen while one is being read adds nothing and says nothing.
+        compose.runOnIdle { StudioSession.notice = null }
+        text("Never").performClick()
+        compose.runOnIdle { shown.value = false }
+        compose.runOnIdle { assertEquals(1, studio.scene.allObjects.size); assertEquals(null, StudioSession.notice) }
+    }
+
     @Test fun aFileFromAnotherAppAsksWhetherItReplacesTheProjectOrIsAddedToIt() {
         val n = StudioNav(); studio.addSample("old", Shapes.box(10f, 10f, 10f)); studio.addPlate(); studio.addSample("other", Shapes.box(10f, 10f, 10f))
         show { Home(studio, n); OpenChoiceSheet(studio) }
