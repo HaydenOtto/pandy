@@ -96,7 +96,8 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
             Samples.all.forEach { (name, load) ->
                 // Undispatched: a sample that is drawn on the spot is on the plate before the tap returns; Benchy is read from the app first.
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(enabled = loadingSample == null) {
-                    loadingSample = name // a second tap while one is being read would put it on the plate twice
+                    if (loadingSample != null) return@clickable // a second tap, before the tile has been drawn as busy
+                    loadingSample = name // while one is being read, another would put it on the plate twice
                     scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                         try {
                             val mesh = load()
