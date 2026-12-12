@@ -74,7 +74,7 @@ class StudioHomeTest {
         show()
         val image = compose.onRoot().captureToImage()
         assertTrue(image.width > 0 && image.height > 0)
-        for (name in listOf("Cube", "Gear", "Vase", "Torus")) compose.onNodeWithText(name).assertExists()
+        for (name in listOf("Benchy", "Pandy", "Gear", "Cube")) compose.onNodeWithText(name).assertExists()
     }
 
     @Test fun choosingAnotherEngineClosesTheSheetAndDropsThePendingPrint() {

@@ -69,6 +69,54 @@ object Shapes {
         return Mesh(pos.toFloatArray(), idx.toIntArray())
     }
 
+    /** An ellipsoid around ([cx], [cy], [cz]) with radii ([rx], [ry], [rz]); what dips under the bed is pressed flat onto it. */
+    fun ellipsoid(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, segments: Int = 28, rings: Int = 14): Mesh {
+        val pos = ArrayList<Float>(); val idx = ArrayList<Int>()
+        fun v(x: Float, y: Float, z: Float): Int { pos += cx + x; pos += cy + y; pos += maxOf(0f, cz + z); return pos.size / 3 - 1 }
+        val bottom = v(0f, 0f, -rz); val top = v(0f, 0f, rz)
+        val ring = (1 until rings).map { r ->
+            val phi = PI * r / rings - PI / 2
+            (0 until segments).map { i -> val a = 2 * PI * i / segments; v((rx * cos(phi) * cos(a)).toFloat(), (ry * cos(phi) * sin(a)).toFloat(), (rz * sin(phi)).toFloat()) }
+        }
+        for (i in 0 until segments) {
+            val j = (i + 1) % segments
+            idx += listOf(bottom, ring.first()[j], ring.first()[i]); idx += listOf(top, ring.last()[i], ring.last()[j])
+            for ((a, b) in ring.zipWithNext()) idx += listOf(a[i], a[j], b[j], a[i], b[j], b[i])
+        }
+        return Mesh(pos.toFloatArray(), idx.toIntArray())
+    }
+
+    /** Several closed shapes as one model; where they overlap the slicer prints them as one solid. */
+    fun merged(parts: List<Mesh>): Mesh {
+        val pos = FloatArray(parts.sumOf { it.positions.size }); val idx = IntArray(parts.sumOf { it.indices.size })
+        var p = 0; var k = 0
+        for (m in parts) {
+            val base = p / 3
+            m.positions.copyInto(pos, p); p += m.positions.size
+            for (i in m.indices) idx[k++] = base + i
+        }
+        return Mesh(pos, idx)
+    }
+
+    /**
+     * Pandy: a small sitting panda, 36 mm tall, facing the front of the plate. It sits flat on its body and feet and
+     * prints without supports worth mentioning.
+     */
+    fun pandy(): Mesh {
+        val s = .75f
+        fun part(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float) = ellipsoid(cx * s, cy * s, cz * s, rx * s, ry * s, rz * s)
+        return merged(listOf(
+            part(0f, 0f, 13f, 15f, 13f, 15f), // body
+            part(0f, -1f, 33f, 12.5f, 11.5f, 11f), // head
+            part(-9.5f, 0f, 43f, 4.5f, 3f, 4.5f), part(9.5f, 0f, 43f, 4.5f, 3f, 4.5f), // ears
+            part(-14f, -4f, 17f, 4.5f, 5f, 8f), part(14f, -4f, 17f, 4.5f, 5f, 8f), // arms
+            part(-9f, -10f, 5f, 6f, 8f, 5.5f), part(9f, -10f, 5f, 6f, 8f, 5.5f), // legs, feet forward
+            part(0f, -11f, 30.5f, 5f, 3.5f, 4f), part(0f, -14.2f, 32f, 1.8f, 1.2f, 1.3f), // muzzle and nose
+            part(-5.2f, -10.6f, 35.5f, 3f, 1.7f, 3.6f), part(5.2f, -10.6f, 35.5f, 3f, 1.7f, 3.6f), // eye patches
+            part(0f, 12.5f, 8f, 4f, 4f, 4f), // tail
+        ))
+    }
+
     val samples: List<Pair<String, () -> Mesh>> = listOf(
         "Cube" to { box(20f, 20f, 20f) }, "Gear" to { gear() }, "Vase" to { vase() }, "Torus" to { torus() },
     )

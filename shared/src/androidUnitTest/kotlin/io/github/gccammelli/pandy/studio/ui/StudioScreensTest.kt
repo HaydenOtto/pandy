@@ -334,6 +334,16 @@ class StudioScreensTest {
         text("Printer").assertExists()
     }
 
+    @Test fun homeOffersBenchyAndPandyAndPutsThemOnThePlate() {
+        val n = StudioNav()
+        show { Home(studio, n) }
+        text("Pandy").performClick()
+        compose.runOnIdle { assertEquals(listOf("Pandy"), studio.scene.objects.map { it.name }); assertEquals(StudioScreen.Plate, n.current); n.back() }
+        text("Benchy").performClick() // read from the app's files, so a moment later
+        compose.waitUntil(5000) { studio.scene.objects.size == 2 }
+        compose.runOnIdle { assertEquals(listOf("Pandy", "Benchy"), studio.scene.objects.map { it.name }); assertEquals(StudioScreen.Plate, n.current) }
+    }
+
     @Test fun aFileFromAnotherAppAsksWhetherItReplacesTheProjectOrIsAddedToIt() {
         val n = StudioNav(); studio.addSample("old", Shapes.box(10f, 10f, 10f)); studio.addPlate(); studio.addSample("other", Shapes.box(10f, 10f, 10f))
         show { Home(studio, n); OpenChoiceSheet(studio) }

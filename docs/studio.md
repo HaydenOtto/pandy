@@ -38,7 +38,7 @@ slicer** again.
 
 * **One project at a time**: Studio's first screen asks what you are printing. **Open a file** starts a project from an
   STL model or a 3MF project; **Recently opened** lists the last five files you opened (copies kept on the phone, up to
-  20 MB each) and opens one again with a tap; the samples are there when you have nothing to print yet. With a project
+  20 MB each) and opens one again with a tap; the samples (Benchy, Pandy the panda, a gear and a cube) are there when you have nothing to print yet. With a project
   open, the screen shows it ("3 models on 2 plates"): **Continue** goes back to its plates, **Add a model** (or **Add**
   on the plate, or a sample) adds to it, and **Open another** or a recent file replaces it, after saying so: projects
   can't be saved yet, and the open one stays until the new file has opened. **Open with › Pandy Studio** (or Share) on

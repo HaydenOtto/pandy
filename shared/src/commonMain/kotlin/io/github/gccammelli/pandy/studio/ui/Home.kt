@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.studio.LocalPlatform
-import io.github.gccammelli.pandy.studio.model.Shapes
 import io.github.gccammelli.pandy.studio.studio.Studio
 import kotlinx.coroutines.launch
 
@@ -48,6 +47,7 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
     /** What "Open another" or a recent file will open once the user has agreed to replace the project. */
     var replaceWith by remember { mutableStateOf<(() -> Unit)?>(null) }
     val open = studio.scene.allObjects.isNotEmpty()
+    var loadingSample by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(C.Bg).verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp)) {
         Gap(22.dp)
         T("What are you printing?", 26.sp, weight = FontWeight.Bold, lh = 30.sp)
@@ -93,8 +93,23 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
         T(if (open) "Add a sample" else "Nothing to print yet? Try one of these", 15.sp, C.Sub, FontWeight.Medium, Modifier.padding(start = 4.dp))
         Gap(8.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Shapes.samples.forEach { (name, make) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(C.Card).clickable { studio.addSample(name, make()); StudioSession.showPlate(nav) }
+            Samples.all.forEach { (name, load) ->
+                // Undispatched: a sample that is drawn on the spot is on the plate before the tap returns; Benchy is read from the app first.
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(C.Card).clickable(enabled = loadingSample == null) {
+                    loadingSample = name // a second tap while one is being read would put it on the plate twice
+                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        try {
+                            val mesh = load()
+                            studio.addSample(name, mesh); StudioSession.showPlate(nav)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            StudioSession.notice = "Couldn't open $name: ${e.message ?: e}"
+                        } finally {
+                            loadingSample = null
+                        }
+                    }
+                }
                     .padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SampleIcon(name, Modifier.size(38.dp))
                     Gap(6.dp); T(name, 13.sp)
@@ -201,6 +216,19 @@ private fun SampleIcon(name: String, modifier: Modifier) {
             "Gear" -> { drawCircle(accent.copy(alpha = .18f), w * .38f); drawCircle(accent, w * .38f, style = s); drawCircle(accent, w * .12f, style = s)
                 for (i in 0 until 8) { val a = i * kotlin.math.PI / 4; drawLine(accent, Offset(w / 2 + (w * .38f * kotlin.math.cos(a)).toFloat(), h / 2 + (w * .38f * kotlin.math.sin(a)).toFloat()),
                     Offset(w / 2 + (w * .48f * kotlin.math.cos(a)).toFloat(), h / 2 + (w * .48f * kotlin.math.sin(a)).toFloat()), w * .1f) } }
+            "Benchy" -> { // the boat from the side: hull, cabin, chimney
+                val hull = Path().apply { moveTo(w * .04f, h * .56f); lineTo(w * .96f, h * .56f); lineTo(w * .8f, h * .88f); lineTo(w * .2f, h * .88f); close() }
+                drawPath(hull, accent.copy(alpha = .18f)); drawPath(hull, accent, style = s)
+                val cabin = Path().apply { moveTo(w * .34f, h * .56f); lineTo(w * .34f, h * .26f); lineTo(w * .7f, h * .26f); lineTo(w * .7f, h * .56f) }
+                drawPath(cabin, accent, style = s)
+                drawLine(accent, Offset(w * .28f, h * .26f), Offset(w * .76f, h * .26f), s.width)
+                drawLine(accent, Offset(w * .58f, h * .26f), Offset(w * .58f, h * .08f), s.width * 1.6f) }
+            "Pandy" -> { // a panda's face: ears, head, eye patches, nose
+                drawCircle(accent, w * .14f, Offset(w * .22f, h * .22f)); drawCircle(accent, w * .14f, Offset(w * .78f, h * .22f))
+                drawCircle(accent.copy(alpha = .18f), w * .38f, Offset(w * .5f, h * .56f)); drawCircle(accent, w * .38f, Offset(w * .5f, h * .56f), style = s)
+                drawOval(accent, Offset(w * .26f, h * .42f), androidx.compose.ui.geometry.Size(w * .17f, h * .22f))
+                drawOval(accent, Offset(w * .57f, h * .42f), androidx.compose.ui.geometry.Size(w * .17f, h * .22f))
+                drawCircle(accent, w * .05f, Offset(w * .5f, h * .7f)) }
             "Vase" -> { val p = Path().apply { moveTo(w * .35f, h * .05f); cubicTo(w * .1f, h * .4f, w * .05f, h * .7f, w * .3f, h * .95f); lineTo(w * .7f, h * .95f)
                 cubicTo(w * .95f, h * .7f, w * .9f, h * .4f, w * .65f, h * .05f); close() }; drawPath(p, accent.copy(alpha = .18f)); drawPath(p, accent, style = s) }
             else -> { drawCircle(accent.copy(alpha = .18f), w * .42f); drawCircle(accent, w * .42f, style = s); drawCircle(C.Card, w * .16f); drawCircle(accent, w * .16f, style = s) }
