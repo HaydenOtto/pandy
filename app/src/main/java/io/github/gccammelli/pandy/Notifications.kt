@@ -214,12 +214,7 @@ class WatchService : Service() {
         Repo.start()
         job = CoroutineScope(Dispatchers.Main).launch {
             Repo.state.map { it.on to it.printer() }.distinctUntilChanged().collect { (on, p) ->
-                val text = when {
-                    !on -> null
-                    p == null -> "Connecting…"
-                    p.printing -> "${p.name}: ${p.status} ${p.progress}%"
-                    else -> "${p.name}: ${if (p.online) "idle" else "offline"}"
-                }
+                val text = if (on) watchText(p) else null
                 if (text == null) stopSelf() else nm.notify(1, note(text, p))
             }
         }

@@ -31,6 +31,20 @@ class PrintEvent(
     val imagePath: String? = null
 )
 
+/**
+ * The line of the ongoing "watching your printer" notification. While it prints: the state and progress, then how long
+ * is left and when it ends on the phone's clock ("X1C: running 65% · 46min left · ends 21:20"), as Bambu Handy's does.
+ * A paused print has no end time. [endsAt] gives the clock time for minutes left (null when there is none).
+ */
+fun watchText(p: Printer?, endsAt: (Double?) -> String? = { io.github.gccammelli.pandy.ui.formatFinishTime(it) }): String = when {
+    p == null -> "Connecting…"
+    p.printing -> {
+        val left = p.remaining?.takeIf { it > 0 && !p.paused }
+        listOfNotNull("${p.name}: ${p.status} ${p.progress}%", left?.let { "${io.github.gccammelli.pandy.ui.minutes(it)} left" }, endsAt(left)?.let { "ends $it" }).joinToString(" · ")
+    }
+    else -> "${p.name}: ${if (p.online) "idle" else "offline"}"
+}
+
 /** What changed on one printer between two readings that the user wants to hear about, if anything. [before] null: first reading, so nothing to compare. */
 fun printEvent(before: Printer?, now: Printer): PrintEvent? {
     if (before == null) return null

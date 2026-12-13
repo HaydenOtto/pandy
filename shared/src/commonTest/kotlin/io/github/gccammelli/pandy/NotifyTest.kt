@@ -3,6 +3,7 @@ package io.github.gccammelli.pandy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
 
 class NotifyTest {
@@ -15,6 +16,34 @@ class NotifyTest {
             "h" to Entity("h", if (hms == 0) "off" else "on", attrs),
             "e" to Entity("e", if (error) "on" else "off", json.parseToJsonElement("""{"error":"Filament ran out"}""") as JsonObject))
         return Printer(PrinterInfo("p", "SN", "X1C", "X1C", null, ids, emptyList(), emptyList()), states)
+    }
+
+    @Test
+    fun theWatchingNotificationSaysHowLongIsLeftAndWhenItEnds() {
+        val keys = mapOf("sensor.print_status" to "s", "sensor.print_progress" to "p", "sensor.remaining_time" to "r", "binary_sensor.online" to "o", "sensor.printer_name" to "n")
+        fun p(status: String?, progress: String = "65", left: String? = "46", unit: String = "min", online: Boolean = true): Printer {
+            val states = buildMap {
+                if (status != null) put("s", Entity("s", status, JsonObject(emptyMap())))
+                put("p", Entity("p", progress, JsonObject(emptyMap())))
+                if (left != null) put("r", Entity("r", left, json.parseToJsonElement("""{"unit_of_measurement":"$unit"}""") as JsonObject))
+                put("o", Entity("o", if (online) "on" else "off", JsonObject(emptyMap())))
+                put("n", Entity("n", "Workshop X1C", JsonObject(emptyMap())))
+            }
+            return Printer(PrinterInfo("p", "SN", "X1C", "X1C", null, keys, emptyList(), emptyList()), states)
+        }
+        val clock = { left: Double? -> left?.let { "21:20" } }
+        assertEquals("Workshop X1C: running 65% · 46min left · ends 21:20", watchText(p("running"), clock))
+        assertEquals("Workshop X1C: running 5% · 2h 5min left · ends 21:20", watchText(p("running", progress = "5", left = "125"), clock))
+        assertEquals("Workshop X1C: running 5% · 2h 6min left · ends 21:20", watchText(p("running", progress = "5", left = "2.1", unit = "h"), clock)) // Home Assistant set to hours
+        // Nothing to say about the end: not known yet, already there, or paused.
+        assertEquals("Workshop X1C: prepare 0%", watchText(p("prepare", progress = "0", left = null), clock))
+        assertEquals("Workshop X1C: running 100%", watchText(p("running", progress = "100", left = "0"), clock))
+        assertEquals("Workshop X1C: pause 65%", watchText(p("pause"), clock))
+        assertEquals("Workshop X1C: idle", watchText(p("idle"), clock)); assertEquals("Workshop X1C: idle", watchText(p("finish"), clock))
+        assertEquals("Workshop X1C: offline", watchText(p(null, online = false), clock))
+        assertEquals("Connecting…", watchText(null, clock))
+        // On the phone's own clock the end is a time of day.
+        assertTrue(Regex("""Workshop X1C: running 65% · 46min left · ends \d\d:\d\d""").matches(watchText(p("running"))))
     }
 
     @Test
