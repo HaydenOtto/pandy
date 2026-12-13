@@ -39,7 +39,7 @@ class PrintEvent(
 fun watchText(p: Printer?, endsAt: (Double?) -> String? = { io.github.gccammelli.pandy.ui.formatFinishTime(it) }): String = when {
     p == null -> "Connecting…"
     p.printing -> {
-        val left = p.remaining?.takeIf { it > 0 && !p.paused }
+        val left = p.remaining?.takeIf { it >= 1 && !p.paused } // under a minute there is nothing worth counting
         listOfNotNull("${p.name}: ${p.status} ${p.progress}%", left?.let { "${io.github.gccammelli.pandy.ui.minutes(it)} left" }, endsAt(left)?.let { "ends $it" }).joinToString(" · ")
     }
     else -> "${p.name}: ${if (p.online) "idle" else "offline"}"

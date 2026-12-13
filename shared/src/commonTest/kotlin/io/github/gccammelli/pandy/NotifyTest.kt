@@ -31,17 +31,21 @@ class NotifyTest {
             }
             return Printer(PrinterInfo("p", "SN", "X1C", "X1C", null, keys, emptyList(), emptyList()), states)
         }
-        val clock = { left: Double? -> left?.let { "21:20" } }
+        val asked = mutableListOf<Double?>()
+        val clock = { left: Double? -> asked += left; left?.let { "21:20" } }
         assertEquals("Workshop X1C: running 65% · 46min left · ends 21:20", watchText(p("running"), clock))
         assertEquals("Workshop X1C: running 5% · 2h 5min left · ends 21:20", watchText(p("running", progress = "5", left = "125"), clock))
         assertEquals("Workshop X1C: running 5% · 2h 6min left · ends 21:20", watchText(p("running", progress = "5", left = "2.1", unit = "h"), clock)) // Home Assistant set to hours
         // Nothing to say about the end: not known yet, already there, or paused.
         assertEquals("Workshop X1C: prepare 0%", watchText(p("prepare", progress = "0", left = null), clock))
         assertEquals("Workshop X1C: running 100%", watchText(p("running", progress = "100", left = "0"), clock))
+        assertEquals("Workshop X1C: running 99%", watchText(p("running", progress = "99", left = "0.4"), clock)) // under a minute
         assertEquals("Workshop X1C: pause 65%", watchText(p("pause"), clock))
         assertEquals("Workshop X1C: idle", watchText(p("idle"), clock)); assertEquals("Workshop X1C: idle", watchText(p("finish"), clock))
         assertEquals("Workshop X1C: offline", watchText(p(null, online = false), clock))
         assertEquals("Connecting…", watchText(null, clock))
+        // The end is worked out from the minutes left, and not asked for when there are none.
+        assertEquals(listOf(46.0, 125.0, 126.0), asked.filterNotNull().map { kotlin.math.round(it) }); assertTrue(asked.count { it == null } >= 4)
         // On the phone's own clock the end is a time of day.
         assertTrue(Regex("""Workshop X1C: running 65% · 46min left · ends \d\d:\d\d""").matches(watchText(p("running"))))
     }
