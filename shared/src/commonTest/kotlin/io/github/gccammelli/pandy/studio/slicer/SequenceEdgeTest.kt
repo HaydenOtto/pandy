@@ -289,6 +289,24 @@ class SequenceEdgeTest {
         assertEquals(emptyList(), problems(g))
     }
 
+    @Test fun coderabbitsSecondRound() {
+        // A checksum on the command word itself.
+        assertTrue(problems(column + "G1 Z25\nN20 G28*33\n").any { "G28 drives the nozzle down" in it })
+        // Homing after one first layer of an object (lower than a purge line) is refused too.
+        val firstLayer = Plates.HEADER + "; start printing object, unique label id: 1\nG1 X50 Y50 Z0.2\nG1 X60 Y50 E1\n; stop printing object, unique label id: 1\n"
+        assertTrue(problems(firstLayer + "G28\n").any { "G28 drives the nozzle down" in it })
+        // A tall start deposit at one end does not make a low purge line at the other count.
+        val start = Plates.HEADER.replace("G1 Z2\n", "G1 X230 Y230 Z0.2\n" + (1..15).joinToString("") { "G1 Z${it * 0.2}\nG1 X231 Y230 E0.5\n" } +
+            "G1 X20 Y5 Z0.3\nG1 X100 Y5 E3\nG1 Z2\n")
+        assertEquals(emptyList(), problems(start + "; CHANGE_LAYER\nG1 X60 Y6 Z0.2\nG1 X61 Y6 E1\n"))
+        // Relative E carries the extruder on: after M82, E at the same value is a travel, not an extrusion.
+        val travel = column + "G1 Z21\nG1 X100 Y100\nM83\nG1 E1\nM82\nG1 X100 Y100 Z1\nG1 X25 Y20 E1\n"
+        assertTrue(problems(travel).none { "the 2nd" in it })
+        // A block the printer may skip that leaves the modes changed.
+        assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nM622 J1\nG91\nM623\n").any { "coordinate modes" in it })
+        assertEquals(emptyList(), problems(column + "G1 Z21\nG1 X200 Y200\nM622 J1\nG91\nG1 Z1\nG90\nM623\nG1 X200 Y200 Z22\n"))
+    }
+
     @Test fun planarCorners() {
         val sq = listOf(P2(0.0, 0.0), P2(10.0, 0.0), P2(10.0, 10.0), P2(0.0, 10.0))
         // Collinear touching cases of every end.

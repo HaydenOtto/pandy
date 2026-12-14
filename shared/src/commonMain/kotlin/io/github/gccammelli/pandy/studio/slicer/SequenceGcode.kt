@@ -147,7 +147,8 @@ object SequenceGcode {
         while (i < end) {
             var e = text.indexOf('\n', i); if (e < 0 || e > end) e = end
             if (text.startsWith("; ", i)) {
-                val eq = text.indexOf(" = ", i)
+                // Within this line only: a search to the end of the file for every comment would be quadratic.
+                val eq = text.substring(i, e).indexOf(" = ").let { if (it < 0) -1 else i + it }
                 if (eq in (i + 2) until e) out.putIfAbsent(text.substring(i + 2, eq).trim(), text.substring(eq + 3, e).trim())
             }
             i = e + 1
@@ -215,31 +216,36 @@ object SequenceGcode {
          * X and Y if the block moved it there, and in Z at the lower of before and after if it moved in Z.
          */
         private var depth = 0; private var blockXY = false; private var blockZ = false; private var preZ = 0.0
+        /** The modes when the block began: a block that leaves them changed, if skipped, leaves them unknown. */
+        private var preModes = Triple(true, true, true)
 
         fun line(t: CharSequence, from: Int, to: Int) {
             var semi = to
             for (i in from until to) if (t[i] == ';') { semi = i; break }
+            // A checksum ("*71") ends the command: what follows it is not part of it.
+            var code = semi
+            for (i in from until semi) if (t[i] == '*') { code = i; break }
             if (semi < to) comment(t.subSequence(semi + 1, to).toString().trim())
             var i = from
-            while (i < semi && t[i].isWhitespace()) i++
-            if (i >= semi) return
+            while (i < code && t[i].isWhitespace()) i++
+            if (i >= code) return
             word.setLength(0)
-            while (i < semi && !t[i].isWhitespace()) { word.append(t[i]); i++ }
+            while (i < code && !t[i].isWhitespace()) { word.append(t[i]); i++ }
             // A line number ("N120 G1 X5*71") goes, with its checksum: the command follows it.
             if (word.length > 1 && word[0].uppercaseChar() == 'N' && word.substring(1).all { it.isDigit() }) {
-                while (i < semi && t[i].isWhitespace()) i++
+                while (i < code && t[i].isWhitespace()) i++
                 word.setLength(0)
-                while (i < semi && !t[i].isWhitespace()) { word.append(t[i]); i++ }
+                while (i < code && !t[i].isWhitespace()) { word.append(t[i]); i++ }
                 if (word.isEmpty()) return
             }
             val cmd = canonical(word.toString().uppercase())
             args.clear()
-            while (i < semi) {
-                while (i < semi && t[i].isWhitespace()) i++
-                if (i >= semi) break
+            while (i < code) {
+                while (i < code && t[i].isWhitespace()) i++
+                if (i >= code) break
                 val letter = t[i].uppercaseChar(); i++
                 val s0 = i
-                while (i < semi && !t[i].isWhitespace()) i++
+                while (i < code && !t[i].isWhitespace()) i++
                 if (letter.isLetter()) t.subSequence(s0, i).toString().substringBefore('*').toDoubleOrNull()?.let { args[letter] = it } ?: run { if (s0 == i) args[letter] = Double.NaN }
             }
             command(cmd, args)
@@ -283,8 +289,10 @@ object SequenceGcode {
                         report("g92", "", "G92 moves the coordinates after ${mm(top)} of print is on it; Pandy cannot follow the print there.")
                     a['E']?.let { e = it }; a['X']?.let { x = it; kx = true }; a['Y']?.let { y = it; ky = true }; a['Z']?.let { z = it; kz = true }
                 }
-                cmd == "M622" -> { if (depth++ == 0) { blockXY = false; blockZ = false; preZ = z } }
+                cmd == "M622" -> { if (depth++ == 0) { blockXY = false; blockZ = false; preZ = z; preModes = Triple(absolute, eAbsolute, xyPlane) } }
                 cmd == "M623" -> if (depth > 0 && --depth == 0) {
+                    if (Triple(absolute, eAbsolute, xyPlane) != preModes && printing && top > LEVEL)
+                        report("modes", "", "a block the printer may skip changes the coordinate modes, which Pandy then does not know.")
                     if (blockXY) { kx = false; ky = false }
                     if (blockZ) { z = min(z, preZ); kz = false }
                 }
@@ -293,7 +301,8 @@ object SequenceGcode {
                     anywhere(cmd); if (a.containsKey('X')) kx = false; if (a.containsKey('Y')) ky = false
                 }
                 cmd in TO_BED -> {
-                    if (printing && top > PURGE_HEIGHT) report("bed", "", "${cmd} drives the nozzle down to the bed after ${mm(top)} of print is on it.")
+                    // Any print at all (a first layer too); the start sequence's purge lines only where tall.
+                    if (printing && buckets.values.any { it.maxTop > LEVEL && counts(it) }) report("bed", "", "${cmd} drives the nozzle down to the bed after ${mm(top)} of print is on it.")
                     kx = false; ky = false; kz = false
                 }
                 // A tool change, the AMS's travel points and the first-layer scan move the head themselves: afterwards
@@ -347,12 +356,14 @@ object SequenceGcode {
                 fun onPlate(p: P2) = p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY
                 // The outline of a straight extrusion is its ends; only one crossing the plate's edge needs the part on it.
                 val points = if (!known) listOf(P2(nx, ny)) else if (path.all(::onPlate)) path else densify(path)
-                for (p in points) if (p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY) {
+                // The start sequence's low purge lines are left out altogether: only its tall deposits count.
+                if (printing || topZ > PURGE_HEIGHT) for (p in points) if (p.x >= s.minX && p.x <= s.maxX && p.y >= s.minY && p.y <= s.maxY) {
                     b.add(topZ, p); if (topZ > top) top = topZ
                 }
             }
             x = nx; y = ny; z = nz
-            if (ev != null) e = if (eAbsolute) ev else e
+            // Relative E moves the extruder's coordinate on too, for a later switch to absolute E.
+            if (ev != null) e = if (eAbsolute) ev else e + ev
         }
 
         /** Points along an arc from the current position to (nx, ny) about the centre (x+i, y+j), [turns] extra circles. */
