@@ -36,7 +36,7 @@ class LayerStudioTest {
     private fun host() = object : Platform by StudioTestHost(profiles) {
         override suspend fun slice(job: SliceJob, onLog: (String) -> Unit): SliceRun {
             jobs += job
-            val gcode = "; CHANGE_LAYER\n; Z_HEIGHT: 0.2\n; LAYER_HEIGHT: 0.2\n"
+            val gcode = "G28\nG29\n; CHANGE_LAYER\n; Z_HEIGHT: 0.2\n; LAYER_HEIGHT: 0.2\n; FEATURE: Outer wall\nG1 X1 Y0 Z0.2 E0.5\n"
             return SliceRun(SliceOutcome(0, "Success."), 0, Zip.write(listOf("Metadata/plate_1.gcode" to gcode.encodeToByteArray())), 1, emptyList(), null)
         }
     }
@@ -205,6 +205,10 @@ class SliceRefusalTest {
             "The prime tower is only supported if all objects have the same variable layer height", "run found error, return -51, exit...")
         assertEquals("The prime tower is only supported if all objects have the same variable layer height", Studio.failureReason(SliceRun(generic, 205, null, 1, log, null)))
         assertEquals(generic.message, Studio.failureReason(SliceRun(generic, 205, null, 1, listOf("other"), null)))
+        // OrcaSlicer: the reason alone on the line before "run found error".
+        val orca = listOf("[2026-12-14 08:50:20] [info] slicing", "The prime tower is only supported if all objects have the same variable layer height.", "run found error, return -51, exit...")
+        assertEquals("The prime tower is only supported if all objects have the same variable layer height.", Studio.failureReason(SliceRun(generic, 205, null, 1, orca, null)))
+        assertEquals(generic.message, Studio.failureReason(SliceRun(generic, 205, null, 1, listOf("[x] log", "run found error, return -51, exit..."), null)))
         assertNull(Studio.validateError("got error when validate:   "))
     }
 

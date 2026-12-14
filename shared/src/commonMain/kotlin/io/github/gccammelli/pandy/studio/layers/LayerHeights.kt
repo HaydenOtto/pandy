@@ -300,9 +300,10 @@ object LayerPlanner {
             for (input in inputs) for (i in 0 until min(n, input.target.values.size)) values[i] = min(values[i], input.target.values[i])
             val stack = plan(LayerTarget(BIN, values, inputs.flatMap { it.target.features + it.height }), tallest, limits, inputs.map { it.height })
             notes += "With the prime tower, every object prints the same layers: one stack, as fine at each height as the finest object needs there."
-            inputs.map { input ->
+            val (master, ends) = sharedProfile(stack, inputs.map { it.height })
+            inputs.mapIndexed { i, input ->
                 val k = prefix(stack, input.height)
-                ObjectLayers(input.name, input.height, LayerPlan(stack.heights.copyOfRange(0, k)), if (stack.count > 1) profile(stack, k, input.height) else null)
+                ObjectLayers(input.name, input.height, LayerPlan(stack.heights.copyOfRange(0, k)), if (stack.count > 1) master.subList(0, ends[i]).toList() else null)
             }
         } else inputs.map { input ->
             if (!input.custom) return@map ObjectLayers(input.name, input.height, uniform(input.height, limits), null)
@@ -400,6 +401,42 @@ object LayerPlanner {
             if (out.size > 100_000) error("Runaway layer profile")
         }
         return out
+    }
+
+    /**
+     * One profile for a shared stack, and where each object's ends ([tops]: each object's height). OrcaSlicer only
+     * builds a prime tower when every object's profile is, number for number, the start of the tallest's (Bambu Studio
+     * compares the layers they make, which this also satisfies), so all objects cut theirs from this one: the stack's
+     * two points per layer, plus a point at every object's top, of the height of the layer it is in. Those extra points
+     * change nothing: the engines look each layer's height up below its three-quarter point.
+     */
+    fun sharedProfile(stack: LayerPlan, tops: List<Double>): Pair<List<Double>, List<Int>> {
+        val stops = tops.distinct().sorted()
+        val out = ArrayList<Double>(); val endAt = HashMap<Double, Int>()
+        fun point(z: Double, h: Double) {
+            if (out.size >= 2 && out[out.size - 2] >= z) return // a top on a point already there
+            out += z; out += h
+        }
+        var si = 0
+        fun stopsBelow(limit: Double, h: Double, inclusive: Boolean) {
+            while (si < stops.size && (stops[si] < limit || inclusive && stops[si] == limit)) {
+                val z = stops[si]
+                if (out.size >= 2 && out[out.size - 2] == z) endAt[z] = out.size
+                else { point(z, h); endAt[z] = out.size }
+                si++
+            }
+        }
+        for (i in 0 until stack.count) {
+            val b = stack.bottom(i); val h = stack.heights[i]
+            stopsBelow(b, h, inclusive = false)
+            point(b, h)
+            stopsBelow(b, h, inclusive = true)
+            stopsBelow(b + 0.75 * h, h, inclusive = false)
+            point(b + 0.75 * h, h)
+            stopsBelow(b + 0.75 * h, h, inclusive = true)
+            stopsBelow(if (i + 1 < stack.count) stack.tops[i] else Double.POSITIVE_INFINITY, h, inclusive = false)
+        }
+        return out to tops.map { endAt.getValue(it) }
     }
 
     /**

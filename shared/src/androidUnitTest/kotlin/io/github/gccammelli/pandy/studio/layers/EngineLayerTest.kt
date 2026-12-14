@@ -24,25 +24,29 @@ import kotlin.math.abs
 import kotlin.test.*
 
 /**
- * Variable layer heights through the real slicer: Bambu Studio's command line (the same 02.08.02.61 source the plugin
- * builds), run on this computer. Set PANDY_BAMBU_CLI to its AppRun and PANDY_BAMBU_RESOURCES to its resources folder:
+ * Variable layer heights through the real slicers: Bambu Studio's and OrcaSlicer's command lines (the same releases
+ * the plugin builds from source), run on this computer. Point the variables at each one's AppRun and resources folder:
  *
  *     PANDY_BAMBU_CLI=~/bs-test/bambu-studio/AppRun PANDY_BAMBU_RESOURCES=~/bs-test/bambu-studio/resources \
+ *     PANDY_ORCA_CLI=…/squashfs-root/AppRun PANDY_ORCA_RESOURCES=…/squashfs-root/resources \
  *       ./gradlew :shared:testDebugUnitTest --tests '*EngineLayerTest*'
  *
- * Skipped without them. Each case slices a plate and reads the G-code back: every planned layer is printed at its
- * height, no layer is outside the printer's limits, Z only goes up within an object, and the engine's own safety
- * refusals (prime tower with mismatched layers) are what the app's checks predict.
+ * An engine without its variables is skipped. Each case slices a plate and reads the G-code back: every planned layer
+ * is printed at its height, no layer is outside the printer's limits, Z only goes up within an object, and the
+ * engine's own safety refusals (prime tower with mismatched layers) are what the app's checks predict.
  */
-class EngineLayerTest {
-    private val cli = System.getenv("PANDY_BAMBU_CLI")?.let(::File)
-    private val resources = System.getenv("PANDY_BAMBU_RESOURCES")?.let(::File)
+class BambuEngineLayerTest : EngineLayerTest("bambu", "PANDY_BAMBU")
+class OrcaEngineLayerTest : EngineLayerTest("orca", "PANDY_ORCA")
+
+abstract class EngineLayerTest(private val engineId: String, env: String) {
+    private val cli = System.getenv("${env}_CLI")?.let(::File)
+    private val resources = System.getenv("${env}_RESOURCES")?.let(::File)
 
     private inner class Desktop : Platform {
         val settings = mutableMapOf<String, String>()
         var lastModel: ByteArray? = null
         override suspend fun pickModels() = emptyList<Pair<String, ByteArray>>()
-        override suspend fun engineInfo() = EngineInfo("02.08.02.61", "desktop", "desktop")
+        override suspend fun engineInfo() = EngineInfo("desktop", "desktop", "desktop", id = engineId, name = engineId)
         override fun loadSetting(key: String) = settings[key]
         override fun saveSetting(key: String, value: String) { settings[key] = value }
         override suspend fun profiles() = ProfileSource { File(resources!!, it).takeIf { f -> f.isFile }?.readText() }
@@ -53,14 +57,34 @@ class EngineLayerTest {
             val dir = kotlin.io.path.createTempDirectory("pandy-layers").toFile()
             for ((name, bytes) in job.resolvedFiles(studio.library!!)) File(dir, name).writeBytes(bytes)
             val started = System.currentTimeMillis()
-            val p = ProcessBuilder(listOf(cli!!.path) + job.arguments() + listOf("--outputdir", dir.path)).directory(dir).redirectErrorStream(true)
-                .redirectOutput(File(dir, "log.txt")).start()
+            val extra = ArrayList<String>()
+            val pb = ProcessBuilder()
+            if (engineId == "orca") {
+                // OrcaSlicer resolves presets through its user registry (pandy-studio-orca engine/orca/smoke.py): a
+                // version on each preset, the release's caches under system/, the job's presets linked as user presets.
+                val home = File(dir, "home"); val data = File(home, "data"); val system = File(data, "system").apply { mkdirs() }
+                File(cli!!.parentFile, "resources/profiles").listFiles { f -> f.name.endsWith(".opc") }!!.forEach { it.copyTo(File(system, it.name)) }
+                for (f in dir.listFiles { f -> f.name.endsWith(".json") }!!) {
+                    val o = kotlinx.serialization.json.Json.parseToJsonElement(f.readText()) as kotlinx.serialization.json.JsonObject
+                    f.writeText(kotlinx.serialization.json.JsonObject(o + ("version" to kotlinx.serialization.json.JsonPrimitive(ORCA_VERSION))).toString())
+                    val kind = when { f.name == "machine.json" -> "machine"; f.name == "process.json" -> "process"; else -> "filament" }
+                    val name = (o["name"] as kotlinx.serialization.json.JsonPrimitive).content
+                    File(data, "user/default/$kind/$name.json").apply { parentFile.mkdirs(); java.nio.file.Files.createSymbolicLink(toPath(), f.toPath()) }
+                }
+                File(home, "runtime").mkdirs()
+                pb.environment().putAll(mapOf("HOME" to home.path, "LC_ALL" to "C", "XDG_RUNTIME_DIR" to File(home, "runtime").path))
+                extra += listOf("--strict", "--datadir", data.path)
+            }
+            val p = pb.command(listOf(cli!!.path) + job.arguments().let { it.dropLast(1) + extra + it.last() } + listOf("--outputdir", dir.path)).directory(dir)
+                .redirectErrorStream(true).redirectOutput(File(dir, "log.txt")).start()
             assertTrue(p.waitFor(10, TimeUnit.MINUTES), "the slicer finished")
             val out = File(dir, SliceJob.OUTPUT).takeIf { it.isFile }?.readBytes()
             val outcome = SliceOutcome.parse(File(dir, "result.json").takeIf { it.isFile }?.readText())
             return SliceRun(outcome, p.exitValue(), out, System.currentTimeMillis() - started, File(dir, "log.txt").readLines().takeLast(40), dir)
         }
     }
+
+    companion object { const val ORCA_VERSION = "2.5.0" }
 
     /** A layer change in the G-code: its print Z and the thickness the slicer wrote for it. */
     data class GLayer(val z: Double, val height: Double)
@@ -82,7 +106,7 @@ class EngineLayerTest {
     private fun gcode(run: SliceRun) = Zip.read(run.sliced!!).getValue("Metadata/plate_1.gcode").decodeToString()
 
     private fun studio(printer: String = "Bambu Lab X1 Carbon 0.4 nozzle", process: String = "0.20mm Standard @BBL X1C"): Pair<Studio, Desktop> = runBlocking {
-        assumeTrue("PANDY_BAMBU_CLI and PANDY_BAMBU_RESOURCES point at a Bambu Studio build", cli?.canExecute() == true && resources?.isDirectory == true)
+        assumeTrue("the $engineId command line and resources are set", cli?.canExecute() == true && resources?.isDirectory == true)
         val host = Desktop()
         val s = Studio(host, scope); host.studio = s
         s.load(printer).join()
@@ -229,10 +253,10 @@ class EngineLayerTest {
         val job = s.job()!!.copy(model3mf = ThreeMf.writePlain(s.scene.sceneObjects(), "Textured PEI Plate", separate))
         val run = host.run(job)
         assertFalse(run.ok, "the engine must refuse")
-        assertEquals("The prime tower is only supported if all objects have the same variable layer height", Studio.failureReason(run))
+        assertEquals("The prime tower is only supported if all objects have the same variable layer height", Studio.failureReason(run).removeSuffix("."))
     }
 
-    @Test fun bambuStudioSilentlyDropsAProfileBeyondTheNozzleAndTheAppNotices() {
+    @Test fun aProfileBeyondTheNozzleIsNeverSentAndTheAppNoticesWhatTheEngineDoesWithIt() {
         val (s, host) = studio()
         s.add("ball", LayerShapes.sphere(10f), LayerHeights(Adaptive(1.0)), 128f, 128f)
         val plan = s.layerPlan()!!
@@ -240,9 +264,10 @@ class EngineLayerTest {
         val tooThin = good.mapIndexed { i, v -> if (i % 2 == 1 && i > 1) minOf(v, 0.05) else v } // under the 0.08 mm minimum
         assertEquals("has a layer beyond the printer's limits", LayerPlanner.engineRejects(tooThin, plan.objects[0].height, s.layerLimits()!!))
         val run = host.run(s.job()!!.copy(model3mf = ThreeMf.writePlain(s.scene.sceneObjects(), "Textured PEI Plate", listOf(tooThin))))
-        assertTrue(run.ok, "Bambu Studio slices anyway")
+        assertTrue(run.ok, "the engine slices anyway")
         val g = layers(gcode(run))
-        assertTrue(g.drop(1).all { abs(it.height - 0.2) < 1e-3 }, "with uniform layers: it dropped the profile without a word")
+        if (engineId == "bambu") assertTrue(g.drop(1).all { abs(it.height - 0.2) < 1e-3 }, "Bambu Studio dropped the profile without a word: uniform layers")
+        else assertTrue(g.any { it.height < 0.08 - 1e-3 }, "OrcaSlicer prints layers below the nozzle's minimum: why the app never sends them")
         assertTrue(LayerPlanner.verify(g.map { it.z }, plan, raft = false).isNotEmpty(), "the app's G-code check sees it")
     }
 

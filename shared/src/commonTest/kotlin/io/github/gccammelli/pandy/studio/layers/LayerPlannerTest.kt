@@ -215,6 +215,30 @@ class LayerPlannerTest {
         }
     }
 
+    @Test fun sharedStacksHoldForManyRandomPlates() {
+        val rnd = Random(7)
+        val shapes = listOf(LayerShapes.sphere(8f, 40), LayerShapes.cone(6f, 15f), Shapes.box(5f, 5f, 7f), LayerShapes.steps())
+        repeat(150) { case ->
+            val limits = listOf(LayerShapes.x1c, LayerLimits(0.1, 0.1, 0.04, 0.14), LayerLimits(0.3, 0.3, 0.12, 0.42))[case % 3]
+            val inputs = (0 until 2 + rnd.nextInt(4)).map { i ->
+                val m = shapes[rnd.nextInt(shapes.size)]; val k = 0.1f + rnd.nextFloat() * 3f
+                val mesh = Mesh(FloatArray(m.positions.size) { if (it % 3 == 2) m.positions[it] * k else m.positions[it] }, m.indices)
+                LayerShapes.input("o$i", mesh, if (rnd.nextBoolean()) LayerHeights(Adaptive(rnd.nextDouble(), rnd.nextInt(5))) else LayerHeights.UNIFORM, limits)
+            }
+            val plate = LayerPlanner.plate(inputs, limits, shared = true)
+            if (!plate.custom) return@repeat
+            assertTrue(plate.errors.isEmpty(), "case $case: ${plate.errors}")
+            val longest = plate.objects.maxBy { it.profile!!.size }.profile!!
+            val tallest = plate.objects.maxBy { it.plan.count }.plan
+            for (o in plate.objects) {
+                assertEquals(longest.subList(0, o.profile!!.size), o.profile, "case $case ${o.name}")
+                assertEquals(o.plan.tops.toList(), LayerPlanner.engineTops(o.profile!!, o.height, limits), "case $case ${o.name}")
+                for (i in o.plan.tops.indices) assertEquals(tallest.tops[i], o.plan.tops[i], 1e-12)
+                assertTrue(abs(o.plan.top - o.height) <= tallest.thickest / 2 + 1e-9, "case $case ${o.name}: within half a layer of its top")
+            }
+        }
+    }
+
     // ---------- several objects ----------
 
     @Test fun withoutAPrimeTowerEachObjectKeepsItsOwnLayers() {
@@ -241,6 +265,9 @@ class LayerPlannerTest {
             assertEquals(o.plan.tops.toList().size, tops.size, o.name)
             assertNull(LayerPlanner.engineRejects(o.profile!!, o.height, l), o.name)
         }
+        // OrcaSlicer compares the profiles themselves, number for number: each must be the start of the tallest one's.
+        val longest = plate.objects.maxBy { it.profile!!.size }.profile!!
+        for (o in plate.objects) assertEquals(longest.subList(0, o.profile!!.size), o.profile, "${o.name}: a prefix of the tallest object's profile")
         // Where the cube asks for 0.1 mm, everything prints 0.1 mm; the shared stack is never thicker than any object asks.
         for (i in tallest.heights.indices) { val mid = tallest.bottom(i) + tallest.heights[i] / 2; if (mid in 4.0..6.0) assertEquals(0.1, tallest.heights[i], 1e-9) }
         val alone = LayerShapes.adaptive(sphere, 1.0)
@@ -252,9 +279,11 @@ class LayerPlannerTest {
         val a = Shapes.box(10f, 10f, 10f); val b = Shapes.box(10f, 10f, 10.03f)
         val plate = LayerPlanner.plate(listOf(LayerShapes.input("a", a, LayerHeights(Adaptive(0.5))), LayerShapes.input("b", b, LayerHeights.UNIFORM)), l, shared = true)
         assertTrue(plate.errors.isEmpty(), plate.errors.toString())
+        val longest = plate.objects.maxBy { it.profile!!.size }.profile!!
         for (o in plate.objects) {
             val tops = LayerPlanner.engineTops(o.profile!!, o.height, l)
             assertEquals(o.plan.tops.toList(), tops, o.name)
+            assertEquals(longest.subList(0, o.profile!!.size), o.profile, o.name)
             assertTrue(abs(o.plan.top - o.height) < l.max / 2 + 1e-9, "${o.name} ends within half a layer of its top, as uniform layers do")
         }
     }

@@ -421,10 +421,11 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
         sliceJob?.cancel()
         state = SliceState.Running("Preparing", null)
         sliceJob = scope.launch {
-            val refusal = arrayOfNulls<String>(1)
+            val refusal = arrayOfNulls<String>(2) // [reason, previous line]
             val run = try {
                 platform.slice(job) { line ->
-                    validateError(line)?.let { refusal[0] = it }
+                    (validateError(line) ?: refusal[1]?.takeIf { "run found error" in line }?.let(::plainReason))?.let { refusal[0] = it }
+                    refusal[1] = line
                     progressOf(line)?.let { (status, p) -> state = SliceState.Running(status, p) }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -470,9 +471,17 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
          * mismatched layers, or objects too close for printing one by one), which is what the user needs.
          */
         fun failureReason(run: SliceRun): String {
-            return run.log.asReversed().firstNotNullOfOrNull(::validateError) ?: run.outcome?.message?.takeIf { it.isNotBlank() && it != "Success." }
+            val stop = run.log.indexOfLast { "run found error" in it }
+            return run.log.asReversed().firstNotNullOfOrNull(::validateError)
+                ?: run.log.getOrNull(stop - 1)?.takeIf { stop > 0 }?.let(::plainReason) ?: run.outcome?.message?.takeIf { it.isNotBlank() && it != "Success." }
                 ?: ("The slicer stopped (code ${run.exitCode})." + run.log.takeLast(3).joinToString("\n", "\n"))
         }
+
+        /**
+         * OrcaSlicer prints the reason on its own line, just before "run found error": that line, when it reads as a
+         * sentence rather than a log record.
+         */
+        fun plainReason(line: String): String? = line.trim().takeIf { it.length in 8..400 && it[0].isUpperCase() && !it.startsWith("[") }
 
         /** The reason in a log line "… got error when validate: The prime tower …", or null. */
         fun validateError(line: String): String? = line.substringAfter("got error when validate:", "").trim().takeIf { it.isNotEmpty() }
