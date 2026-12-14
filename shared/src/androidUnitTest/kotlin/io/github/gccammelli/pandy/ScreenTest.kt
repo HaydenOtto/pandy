@@ -27,6 +27,7 @@ import io.github.gccammelli.pandy.ui.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Before
+import androidx.compose.runtime.collectAsState
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -461,6 +462,33 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Delete calibration_cube.3mf").performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("This folder is empty").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun aPrinterNamedInPandyShowsThatNameInTheHeaderAndNotification() {
+        // Over LAN an X1 can announce only "X1C-<serial>"; the name set in Pandy wins everywhere Pandy shows the printer.
+        val serial = printer.serial
+        show("Settings") { PrinterSettingsScreen(Repo.state.collectAsState().value.printers!!.single()) } // live, as App passes it
+        compose.onNodeWithText("Device Name").performScrollTo().performClick()
+        compose.onNodeWithText("Name").performTextReplacement("  Workshop X1  ")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        val renamed = Repo.state.value.printers!!.single()
+        assertEquals("Workshop X1", renamed.name)
+        assertEquals("Workshop X1", Repo.printerName(serial))
+        assertTrue(watchText(renamed).startsWith("Workshop X1: "), watchText(renamed))
+        compose.onNodeWithText("Workshop X1").assertExists() // the Device Name row
+        // The live stream rebuilds printers on every event: the name sticks.
+        Repo.start()
+        compose.waitUntil(5_000) { Repo.state.value.printers!!.single() !== renamed }
+        assertEquals("Workshop X1", Repo.state.value.printers!!.single().name)
+        // Blank goes back to the printer's own name; an overlong name is cut.
+        Repo.renamePrinter(serial, "   ")
+        kotlin.test.assertNull(Repo.printerName(serial))
+        val own = Repo.state.value.printers!!.single()
+        assertEquals(own["sensor.printer_name"]?.state ?: own.info.name, own.name)
+        Repo.renamePrinter(serial, "x".repeat(80))
+        assertEquals(MAX_PRINTER_NAME, Repo.printerName(serial)!!.length)
+        Repo.renamePrinter(serial, "")
     }
 
     @Test fun printerStorageIsOfferedOnlyWhereThePrinterCanBeBrowsed() {

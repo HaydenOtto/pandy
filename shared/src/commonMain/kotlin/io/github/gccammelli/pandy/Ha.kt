@@ -248,7 +248,9 @@ class Entity(val id: String, val state: String, val attrs: JsonObject, val chang
  */
 data class PrinterInfo(val haId: String, val serial: String, val name: String, val model: String, val firmware: String?,
                        val ids: Map<String, String>, val ams: List<AmsInfo>, val external: List<String>, val externalDevice: String? = null,
-                       val externalDevices: List<String> = emptyList())
+                       val externalDevices: List<String> = emptyList(),
+                       /** The name given to the printer in Pandy (Settings › Device Name); it wins over the printer's own. */
+                       val customName: String? = null)
 
 /** One AMS: [trays] are the tray sensors' entity ids by slot (1–4; an AMS HT has one). */
 data class AmsInfo(val haId: String, val index: Int, val model: String, val ids: Map<String, String>, val trays: Map<Int, String>, val protocolId: Int? = null)
@@ -359,8 +361,14 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
     fun num(key: String) = get(key)?.num
     fun state(key: String) = get(key)?.state?.takeIf { it != "unavailable" && it != "unknown" }
 
-    /** The name the user gave the printer on its screen (or in Home Assistant), as Handy shows it. */
-    val name get() = state("sensor.printer_name") ?: info.name
+    /**
+     * The name given in Pandy, else the one the printer announces (or Home Assistant's), as Handy shows it. Over LAN
+     * an X1 can announce only "<model>-<serial>" when its name was set in Bambu's cloud, so Pandy lets you set it.
+     */
+    val name get() = info.customName ?: state("sensor.printer_name") ?: info.name
+
+    /** This printer under the name given in Pandy ([customName] null: its own name again). */
+    fun renamed(customName: String?) = Printer(info.copy(customName = customName), states)
     val online get() = get("binary_sensor.online")?.on ?: false
     /**
      * The printer only takes commands signed by Bambu's apps (Developer Mode off), or Home Assistant's cloud connection

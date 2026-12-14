@@ -23,6 +23,9 @@ import kotlinx.serialization.json.put
 /** [live]: the websocket stream is up; false while (re)connecting, with the last [error]. */
 data class UiState(val on: Boolean = false, val printers: List<Printer>? = null, val live: Boolean = false, val error: String? = null)
 
+/** The longest name Pandy keeps for a printer. */
+const val MAX_PRINTER_NAME = 40
+
 object Repo {
     private lateinit var store: PlatformStorage
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -72,6 +75,19 @@ object Repo {
         migrateLan()
         return directPrinters.firstOrNull { it.serial == serial }
     }
+
+    /** The name given to the printer with [serial] in Pandy, or null to use the printer's own. */
+    fun printerName(serial: String): String? = store.settings.getString("printer_name_$serial")?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Names the printer in Pandy only (the printer and Home Assistant are left as they are); blank goes back to its own name. */
+    fun renamePrinter(serial: String, name: String) {
+        val clean = name.trim().take(MAX_PRINTER_NAME).takeIf { it.isNotEmpty() }
+        store.settings.putString("printer_name_$serial", clean)
+        state.update { s -> s.copy(printers = s.printers?.map { if (it.serial == serial) it.renamed(clean) else it }) }
+    }
+
+    /** The name shown for a saved direct printer in the printer picker. */
+    fun directName(c: LanConfig) = printerName(c.serial) ?: c.name.ifBlank { c.model }
 
     private fun savePrinters(printers: List<LanConfig>) {
         store.settings.putString("lan_printers", JsonArray(printers.map { c -> buildJsonObject {
@@ -216,7 +232,7 @@ object Repo {
         val current = lan
         val remaining = directPrinters.filterNot { it.serial == current?.serial }
         stop(); directBackend?.stop(); directBackend = null
-        current?.let { store.secrets.set("lan_code_${it.serial}", null) }
+        current?.let { store.secrets.set("lan_code_${it.serial}", null); store.settings.putString("printer_name_${it.serial}", null) }
         savePrinters(remaining)
         store.settings.putString("lan_ip", null); store.settings.putString("lan_serial", null)
         store.settings.putString("lan_model", null); store.settings.putString("lan_name", null)
@@ -331,7 +347,7 @@ object Repo {
                         applyEntityEvent(states, ev)
                         val snapshot = states.toMap()
                         val before = state.value.printers
-                        val now = infos.map { i -> Printer(i, snapshot) }
+                        val now = infos.map { i -> Printer(i.copy(customName = printerName(i.serial)), snapshot) }
                         state.update { it.copy(printers = now, live = true, error = null) }
                         alert(before, now)
                         wait = 1_000L

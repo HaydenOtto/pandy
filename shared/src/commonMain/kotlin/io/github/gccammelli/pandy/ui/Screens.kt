@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
+import io.github.gccammelli.pandy.MAX_PRINTER_NAME
 import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.amsId
 import io.github.gccammelli.pandy.displayName
@@ -395,6 +396,7 @@ fun InfoLine(label: String, value: String) = Row(Modifier.padding(vertical = 2.d
 fun PrinterSettingsScreen(p: Printer) {
     val err = errorToast()
     var delete by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(false) }
     Page("Settings", { Nav.back() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
             Group {
@@ -414,7 +416,7 @@ fun PrinterSettingsScreen(p: Printer) {
             }
             Gap(12.dp)
             Group {
-                NavRow("Device Name", value = p.name, chevron = false)
+                NavRow("Device Name", value = p.name) { rename = true }
                 NavRow("Firmware Version", value = (p.info.firmware ?: "--") + if (p["binary_sensor.firmware_update"]?.on == true) "  •  Update available" else "", chevron = false)
             }
             Gap(12.dp)
@@ -424,6 +426,7 @@ fun PrinterSettingsScreen(p: Printer) {
             T("Connection: ${if (Repo.direct) "LAN" else if (Repo.demo) "Demo" else "Home Assistant"}", 12.sp, C.Sub, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
         }
     }
+    if (rename) RenameSheet(p) { rename = false }
     if (delete) AlertDialog(
         onDismissRequest = { delete = false },
         title = { T("Disconnect printer?", weight = FontWeight.Medium) },
@@ -431,6 +434,18 @@ fun PrinterSettingsScreen(p: Printer) {
         confirmButton = { TextButton(onClick = { delete = false; Nav.stack.clear(); Repo.removeDirectPrinter() }) { T("Disconnect", color = C.Red) } },
         dismissButton = { TextButton(onClick = { delete = false }) { T("Cancel", color = C.Text) } },
     )
+}
+
+/** Names the printer in Pandy: the header, the printer list and the status notification use it. */
+@Composable
+private fun RenameSheet(p: Printer, close: () -> Unit) {
+    var text by remember { mutableStateOf(Repo.printerName(p.serial) ?: p.name) }
+    Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = { Repo.renamePrinter(p.serial, text); close() }) {
+        androidx.compose.material3.OutlinedTextField(text, { text = it.take(MAX_PRINTER_NAME) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { T("Name", 14.sp, C.Sub) })
+        Gap(8.dp)
+        T("Only Pandy uses this name; the printer and Bambu's apps keep theirs. Leave it empty to use the name the printer announces.", 12.sp, C.Sub, lh = 17.sp)
+    }
 }
 
 /** Starts the printer's machine calibration with the documented option bits. */

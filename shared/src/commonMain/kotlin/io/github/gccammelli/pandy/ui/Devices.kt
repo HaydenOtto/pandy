@@ -153,7 +153,7 @@ private fun TopBar(st: UiState, p: Printer) {
             Repo.directPrinters.forEach { c ->
                 val active = c.serial == Repo.lan?.serial
                 Row(Modifier.fillMaxWidth().clickable { pick = false; Repo.switchDirectPrinter(c.serial) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(c.name.ifBlank { c.model }, 16.sp, if (active) C.Accent else C.Text, FontWeight.Medium, Modifier.weight(1f))
+                    T(Repo.directName(c), 16.sp, if (active) C.Accent else C.Text, FontWeight.Medium, Modifier.weight(1f))
                     T(if (!active) "Unknown" else if (!st.live) "Connecting…" else if (p.online) p.status.replaceFirstChar { it.uppercase() } else "Offline", 13.sp, C.Sub)
                 }
             }
