@@ -91,8 +91,10 @@ fun LayersSheet(studio: Studio, o: PlateObject, onDismiss: () -> Unit) = Sheet(o
             T("${mine.plan.count} layers · ${mm(mine.plan.thinnest)}–${mm(mine.plan.thickest)} mm · printer allows ${mm(limits.min)}–${mm(limits.max)} mm", 13.sp, C.Sub,
                 modifier = Modifier.testTag("layers-summary"))
         }
-        plan?.notes?.forEach { Gap(6.dp); T(it, 13.sp, C.Sub, lh = 18.sp) }
-        plan?.errors?.filter { it.startsWith(o.name) || !studio.scene.objects.any { other -> it.startsWith(other.name + ":") } }?.forEach {
+        plan?.notes?.filter { n -> !n.contains(":") || n.startsWith("${o.name}:") || plan.objects.none { n.startsWith("${it.name}:") } }?.forEach { Gap(6.dp); T(it, 13.sp, C.Sub, lh = 18.sp) }
+        val names = studio.scene.objects.map { it.name }
+        fun about(text: String, name: String) = text.startsWith("$name:") || text.startsWith("$name is ")
+        plan?.errors?.filter { e -> about(e, o.name) || names.none { about(e, it) } }?.forEach {
             Gap(6.dp); T(it, 13.sp, C.Red, lh = 18.sp, modifier = Modifier.testTag("layers-error"))
         }
 

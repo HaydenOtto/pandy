@@ -10,8 +10,9 @@ import kotlin.math.min
 
 /**
  * Layers of [height] mm from [from] to [to] mm above the object's bottom (Bambu Studio's and OrcaSlicer's height range
- * modifier, layer height only). Ranges are exact: they win over adaptive and smoothed heights, and the planner puts a
- * layer boundary on both ends, so a range's layers are never thicker than [height].
+ * modifier, layer height only). Ranges win over adaptive and smoothed heights, and the planner puts a layer boundary on
+ * both ends, so a range's layers are no thicker than [height] wherever the printer's limits allow (a range a few
+ * tenths of a millimetre from another boundary may not split; the plan's notes say so).
  */
 data class HeightRange(val from: Double, val to: Double, val height: Double)
 
@@ -97,7 +98,7 @@ class LayerPlan(val heights: DoubleArray) {
 }
 
 /** One object to plan: its name, height (its print Z top, from the bed) and where its target heights come from. */
-class LayerInput(val name: String, val height: Double, val target: LayerTarget, val custom: Boolean)
+class LayerInput(val name: String, val height: Double, val target: LayerTarget, val custom: Boolean, val ranges: List<HeightRange> = emptyList())
 
 /** What came out for one object: its layers and the height profile the engine gets (null: the engine's own uniform layers). */
 class ObjectLayers(val name: String, val height: Double, val plan: LayerPlan, val profile: List<Double>?)
@@ -128,6 +129,7 @@ object LayerPlanner {
     const val BIN = 0.01
     /** Taller than any printer (a model in the wrong units): targets stop here, and such an object can't have custom layers. */
     const val MAX_HEIGHT = 2000.0
+    private const val MAX_LAYERS = 250_000
     private fun bins(height: Double) = ceil(min(height, MAX_HEIGHT) / BIN - EPS).toInt().coerceAtLeast(1)
     /** A face this close to horizontal is a flat face: a boundary lands on it rather than thinning layers around it. */
     private const val FLAT = 0.9999
@@ -318,6 +320,11 @@ object LayerPlanner {
             if (p == null || p.count <= 1) ObjectLayers(input.name, input.height, uniform(input.height, limits), null)
             else ObjectLayers(input.name, input.height, p, profile(p, p.count, input.height))
         }
+        for ((i, o) in objects.withIndex()) for (r in inputs[i].ranges) {
+            val thick = o.plan.heights.indices.filter { j -> val mid = o.plan.bottom(j) + o.plan.heights[j] / 2; mid > r.from && mid < r.to && o.plan.heights[j] > r.height + 1e-9 }
+            if (thick.isNotEmpty() && o.profile != null) notes += "${o.name}: the printer's limits can't split the ${formatNumber(r.from)}–${formatNumber(r.to)} mm range into ${formatNumber(r.height)} mm layers " +
+                "everywhere: ${thick.size} of them are up to ${formatNumber(kotlin.math.round(thick.maxOf { o.plan.heights[it] } * 1000) / 1000)} mm."
+        }
         for (o in objects) {
             val profile = o.profile ?: continue
             engineRejects(profile, o.height, limits)?.let { errors += "${o.name}: the layer height profile $it." }
@@ -369,7 +376,8 @@ object LayerPlanner {
     }
 
     /**
-     * The engine profile that makes it print the first [count] layers of [plan] on an object of [height]. A layer is two
+     * The engine profile that makes it print the first [count] layers of [plan] on an object of [height] (the last of
+     * them reaching its top; shared stacks use [sharedProfile]). A layer is two
      * points of its own height (its bottom and three quarters up), so the engines' interpolation, which looks the
      * height up just above each layer's bottom, reads exactly that layer's height; the last point is at the top.
      */
@@ -378,12 +386,7 @@ object LayerPlanner {
         for (i in 0 until count - 1) { val b = plan.bottom(i); val h = plan.heights[i]; out += b; out += h; out += b + 0.75 * h; out += h }
         val last = count - 1; val b = plan.bottom(last); val h = plan.heights[last]
         out += b; out += h
-        if (height - plan.tops[last] > 1e-9 && count < plan.count) {
-            // The object's top is in the lower half of the next layer: the engine looks at that layer and leaves it out.
-            out += b + 0.75 * h; out += h
-            out += plan.tops[last]; out += plan.heights[count]
-            out += height; out += plan.heights[count]
-        } else { out += height; out += h }
+        out += height; out += h
         return out
     }
 
@@ -407,7 +410,7 @@ object LayerPlanner {
             if (sliceZ >= height) break
             printZ += h; out += printZ
             sliceZ = printZ + 0.5 * minH
-            if (out.size > 100_000) error("Runaway layer profile")
+            if (out.size > MAX_LAYERS) break // past any real object (MAX_HEIGHT at the engines' 0.01 mm floor)
         }
         return out
     }

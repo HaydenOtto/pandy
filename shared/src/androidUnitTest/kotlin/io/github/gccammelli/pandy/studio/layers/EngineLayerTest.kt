@@ -224,6 +224,29 @@ abstract class EngineLayerTest(private val engineId: String, env: String) {
         assertSameZ(plan.objects.maxBy { it.plan.count }.plan.tops.toList(), g.map { it.z }, "the shared stack")
     }
 
+    @Test fun supportsInASecondFilamentBuildATowerAndTheSharedStackPrints() {
+        val (s, host) = studio()
+        s.setFilament(1, s.filamentChoices.first { it.name.startsWith("Bambu PLA Basic") })
+        s.set("enable_support", Setting.One("1")); s.set("support_type", Setting.One("normal(auto)")); s.set("support_filament", Setting.One("2"))
+        s.add("ball", LayerShapes.sphere(10f), LayerHeights(Adaptive(1.0)), 90f, 128f)
+        s.add("cube", Shapes.box(20f, 20f, 13.3f), LayerHeights(ranges = listOf(HeightRange(3.0, 7.0, 0.1))), 160f, 128f)
+        assertTrue(s.primeTower(), "supports in filament 2: tool changes, so a tower")
+        val plan = s.layerPlan()!!; assertTrue(plan.errors.isEmpty(), plan.errors.toString()); assertTrue(plan.shared)
+        val done = s.sliceNow() as? SliceState.Done ?: run {
+            // Bambu Studio 02.08.02.61's desktop command line aborts ("double free or corruption") on this plate with
+            // uniform layers too: then it says nothing about layer heights, and the case is skipped, not passed.
+            val uniform = host.run(s.job()!!.copy(model3mf = ThreeMf.writePlain(s.scene.sceneObjects().map { it.copy(layers = LayerHeights.UNIFORM) }, "Textured PEI Plate")))
+            assumeTrue("the engine slices this plate with uniform layers (exit ${uniform.exitCode})", uniform.ok)
+            fail("slice: ${s.state}")
+        }
+        val text = gcode(done.run)
+        assertTrue(text.contains("; FEATURE: Prime tower"), "the tower is there")
+        assertTrue(Regex("^T1\\b", RegexOption.MULTILINE).containsMatchIn(text) || text.contains("M620 S1"), "it changes to filament 2 for the supports")
+        val g = layers(text)
+        assertPrinted(plan, g, s.layerLimits()!!)
+        assertSameZ(plan.objects.maxBy { it.plan.count }.plan.tops.toList(), g.map { it.z }, "the shared stack")
+    }
+
     @Test fun twoFilamentsOnOneObjectBuildNoTowerSoLayersNeedNotMatch() {
         val (s, host) = studio()
         s.setFilament(1, s.filamentChoices.first { it.name.startsWith("Bambu PLA Basic") })

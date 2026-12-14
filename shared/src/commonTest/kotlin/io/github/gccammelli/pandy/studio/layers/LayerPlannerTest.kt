@@ -167,6 +167,16 @@ class LayerPlannerTest {
         LayerShapes.assertEngineReproduces(p, 20.0, l)
     }
 
+    @Test fun aRangeTheLimitsCantSplitIsNamedInTheNotes() {
+        // 0.2 mm first layer, then 0.15 mm of a 0.1 mm range: one 0.15 mm layer, or two under the 0.08 mm minimum.
+        val settings = LayerHeights(ranges = listOf(HeightRange(0.0, 0.35, 0.1)))
+        val input = LayerInput("chip", 5.0, LayerPlanner.target(settings, 5.0, l), true, settings.ranges)
+        val plate = LayerPlanner.plate(listOf(input), l, shared = false)
+        assertTrue(plate.errors.isEmpty(), plate.errors.toString())
+        assertTrue(plate.notes.single().startsWith("chip: the printer's limits can't split the 0.0–0.35 mm range"), plate.notes.toString())
+        LayerShapes.assertSound(plate.objects[0].plan, 5.0, l)
+    }
+
     @Test fun rangesWinOverAdaptive() {
         val cube = Shapes.box(20f, 20f, 20f)
         val settings = LayerHeights(Adaptive(1.0), listOf(HeightRange(0.0, 20.0, 0.12)))

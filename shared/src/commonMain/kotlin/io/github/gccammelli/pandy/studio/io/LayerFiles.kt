@@ -76,12 +76,17 @@ object LayerFiles {
     private fun decode(o: JsonObject): LayerHeights? = runCatching {
         val a = o["adaptive"] as? JsonObject
         LayerHeights(
-            adaptive = a?.let { Adaptive(it["quality"]?.jsonPrimitive?.doubleOrNull ?: 0.5, it["smoothing"]?.jsonPrimitive?.intOrNull ?: 0, it["keep_min"]?.jsonPrimitive?.booleanOrNull ?: false) },
-            ranges = (o["ranges"] as? JsonArray)?.map { r ->
-                val ro = r.jsonObject
-                HeightRange(ro.getValue("from").jsonPrimitive.doubleOrNull!!, ro.getValue("to").jsonPrimitive.doubleOrNull!!, ro.getValue("height").jsonPrimitive.doubleOrNull!!)
+            adaptive = a?.let { runCatching { Adaptive((it["quality"]?.jsonPrimitive?.doubleOrNull ?: 0.5).coerceIn(0.0, 1.0),
+                (it["smoothing"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, Adaptive.MAX_SMOOTHING), it["keep_min"]?.jsonPrimitive?.booleanOrNull ?: false) }.getOrNull() },
+            // A bad value drops only its own range or profile, not the object's other settings.
+            ranges = (o["ranges"] as? JsonArray)?.mapNotNull { r ->
+                runCatching {
+                    val ro = r.jsonObject
+                    val v = listOf("from", "to", "height").map { ro.getValue(it).jsonPrimitive.content.toDouble() }
+                    HeightRange(v[0], v[1], v[2])
+                }.getOrNull()
             }.orEmpty(),
-            imported = (o["imported"] as? JsonArray)?.map { it.jsonPrimitive.doubleOrNull!! }?.takeIf { it.size >= 6 && it.size % 2 == 0 },
+            imported = runCatching { (o["imported"] as? JsonArray)?.map { it.jsonPrimitive.content.toDouble() } }.getOrNull()?.takeIf { it.size >= 6 && it.size % 2 == 0 },
         )
     }.getOrNull()
 

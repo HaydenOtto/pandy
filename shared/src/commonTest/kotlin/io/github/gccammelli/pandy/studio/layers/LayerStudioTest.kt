@@ -114,7 +114,11 @@ class LayerStudioTest {
         assertFalse(s.primeTower(), "a second filament no object uses builds no tower")
         s.scene.objects[1].filament = 1
         assertTrue(s.primeTower(), "two objects, two filaments: a tower")
-        s.scene.objects[1].filament = 0; s.set("timelapse_type", Setting.One("1"))
+        s.scene.objects[1].filament = 0
+        s.set("enable_support", Setting.One("1")); s.set("support_filament", Setting.One("2"))
+        assertTrue(s.primeTower(), "supports in another filament: a tower")
+        s.set("support_filament", Setting.One("0")); assertFalse(s.primeTower(), "0: the object's own filament")
+        s.set("enable_support", Setting.One("0")); s.set("timelapse_type", Setting.One("1"))
         assertTrue(s.primeTower(), "a smooth timelapse: a tower")
         val plan = s.layerPlan()!!
         assertTrue(plan.shared); assertTrue(plan.errors.isEmpty(), plan.errors.toString())
@@ -174,6 +178,13 @@ class LayerStudioTest {
         assertEquals(LayerHeights(imported = profile), read[0])
         assertEquals(LayerHeights.UNIFORM, read[1])
         assertEquals(LayerHeights(ranges = listOf(HeightRange(0.0, 1.5, 0.12))), read[2], "only ranges that set a layer height")
+    }
+
+    @Test fun oneBadValueInPandysSettingsDropsOnlyItself() {
+        val base = ThreeMf.writePlain(listOf(SceneObject("cube", Shapes.box(5f, 5f, 5f), Mat4.identity())))
+        val json = """{"version":1,"objects":[{"id":1,"adaptive":{"quality":7,"smoothing":99,"keep_min":true},"ranges":[{"from":"x","to":2,"height":0.1},{"from":1,"to":"2","height":0.12}]}]}"""
+        val read = ThreeMf.read(Zip.write(Zip.read(base).toList() + (LayerFiles.PANDY to json.encodeToByteArray()))).single().layers
+        assertEquals(LayerHeights(Adaptive(1.0, 10, true), listOf(HeightRange(1.0, 2.0, 0.12))), read)
     }
 
     @Test fun brokenLayerFilesAreIgnoredNotFatal() {

@@ -348,7 +348,15 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
      * counts as on, the stricter case for layer heights; the engine still refuses layers a tower can't take.
      */
     fun primeTower(): Boolean = (option("enable_prime_tower") ?: "1") == "1" && option("spiral_mode") != "1" &&
-        (scene.objects.map { it.filament }.distinct().size > 1 || option("timelapse_type") == "1" || option("enable_wrapping_detection") == "1")
+        (toolsUsed().size > 1 || option("timelapse_type") == "1" || option("enable_wrapping_detection") == "1")
+
+    /** 1-based filaments the plate prints with: each object's, and the supports' when they name their own (0 = the object's). */
+    private fun toolsUsed(): Set<Int> {
+        val used = scene.objects.map { it.filament + 1 }.toMutableSet()
+        if (option("enable_support") == "1" || (option("raft_layers")?.toIntOrNull() ?: 0) > 0)
+            for (key in listOf("support_filament", "support_interface_filament")) option(key)?.toIntOrNull()?.takeIf { it > 0 }?.let { used += it }
+        return used
+    }
 
     /** Each object's mesh as placed, from Z 0 at its bottom, and its height. */
     private fun placed(o: PlateObject): Pair<io.github.gccammelli.pandy.studio.model.Mesh, Double> {
@@ -374,7 +382,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             errors += LayerPlanner.problems(o.name, o.layers, height, limits)
             val target = if (o.layers.adaptive != null) LayerPlanner.target(o.layers, height, limits, mesh.positions, mesh.indices)
                 else LayerPlanner.target(o.layers, height, limits)
-            LayerInput(o.name, height, target, !o.layers.isUniform)
+            LayerInput(o.name, height, target, !o.layers.isUniform, o.layers.ranges)
         }
         val plan = LayerPlanner.plate(inputs, limits, primeTower())
         if (plan.custom) {
