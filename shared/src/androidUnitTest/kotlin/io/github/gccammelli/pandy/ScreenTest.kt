@@ -281,21 +281,25 @@ class ScreenTest {
     @Test fun deviceControlPicturesTheLoadedAmsColours() {
         // The demo AMS has white, black and green (#00AE42) spools and an empty slot 4; the picture used to show four white discs.
         show("Device Control") { ControlScreen(printer) }
-        compose.runOnIdle { Repo.setTheme("dark") }
-        compose.waitForIdle()
-        val view = compose.activity.window.decorView
-        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bmp))
-        System.getenv("PANDY_DEVICE_CONTROL_EVIDENCE")?.let { dir ->
-            java.io.File(dir).apply { mkdirs() }.resolve("device-control-ams.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-        // Only the printer picture at the top of the screen: the AMS sits above the printer body.
-        val band = view.height / 4
-        val px = IntArray(view.width * band).also { bmp.getPixels(it, 0, view.width, 0, 0, view.width, band) }
-        fun near(c: Int, r: Int, g: Int, b: Int) = kotlin.math.abs(android.graphics.Color.red(c) - r) < 12 &&
-            kotlin.math.abs(android.graphics.Color.green(c) - g) < 12 && kotlin.math.abs(android.graphics.Color.blue(c) - b) < 12
-        assertTrue(px.count { near(it, 0x00, 0xAE, 0x42) } > 20, "the green PETG spool is drawn in its colour")
-        assertTrue(px.count { near(it, 0x16, 0x16, 0x16) } > 20, "the black PLA spool is drawn in its colour")
+        val originalTheme = ThemeMode.mode
+        try {
+            compose.runOnIdle { Repo.setTheme("dark") }
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            System.getenv("PANDY_DEVICE_CONTROL_EVIDENCE")?.let { dir ->
+                java.io.File(dir).apply { mkdirs() }.resolve("device-control-ams.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            // Only the printer picture at the top of the screen: the AMS sits above the printer body.
+            val band = view.height / 4
+            val px = IntArray(view.width * band).also { bmp.getPixels(it, 0, view.width, 0, 0, view.width, band) }
+            fun near(c: Int, r: Int, g: Int, b: Int) = kotlin.math.abs(android.graphics.Color.red(c) - r) < 12 &&
+                kotlin.math.abs(android.graphics.Color.green(c) - g) < 12 && kotlin.math.abs(android.graphics.Color.blue(c) - b) < 12
+            assertTrue(px.count { near(it, 0x00, 0xAE, 0x42) } > 20, "the green PETG spool is drawn in its colour")
+            // No pixel check for the black spool: the dark page, cards and printer art are too close to #161616 to tell it
+            // apart (it passed before the fix too). DeviceControlRegressionTest covers every slot state, black included.
+        } finally { compose.runOnIdle { Repo.setTheme(originalTheme) } }
     }
     @Test fun motionShowsAxes() = show("XYZ") { MotionScreen(printer) }
     @Test fun motionControlsStillWorkWhenThePrinterHasNoCamera() {

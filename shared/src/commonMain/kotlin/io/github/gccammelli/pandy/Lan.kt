@@ -152,6 +152,10 @@ private fun JsonObject.hexBit(k: String, bit: Int): Boolean? = str(k)?.let { hex
 internal fun hexFlag(hex: String, bit: Int): Boolean? =
     hex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16)?.let { (it shr bit) and 1uL == 1uL }
 
+/** [count] bits of a hex capability field from [start], parsed unsigned like [hexFlag]; null when the text isn't hex. */
+internal fun hexBits(hex: String, start: Int, count: Int): Int? =
+    hex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16)?.let { ((it shr start) and ((1uL shl count) - 1uL)).toInt() }
+
 /** "fun" bit 29: Developer Mode is off, so the printer only takes commands signed by Bambu's own apps. */
 internal const val FUN_SIGNED_COMMANDS = 29
 
@@ -247,7 +251,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     val xcam = p.o("xcam") ?: r.o("xcam")
     val pm = xcam?.flag("printing_monitor") ?: xcam?.flag("spaghetti_detector") ?: p.hexBit("cfg", 15)
     pm?.let { enabled ->
-        val printHalt = xcam?.flag("printing_monitor_print_halt") ?: xcam?.o("printing_monitor")?.flag("print_halt") ?: xcam?.flag("print_halt") ?: (p.str("cfg")?.toLongOrNull(16)?.let { ((it shr 13) and 3L) != 0L })
+        val printHalt = xcam?.flag("printing_monitor_print_halt") ?: xcam?.o("printing_monitor")?.flag("print_halt") ?: xcam?.flag("print_halt") ?: (p.str("cfg")?.let { hexBits(it, 13, 2) }?.let { it != 0 })
         add("switch", "printing_monitor", if (enabled) "on" else "off", buildJsonObject {
             printHalt?.let { put("print_halt", it) }
         })
@@ -301,7 +305,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     }
     p.hexBit("cfg", 19)?.let { add("switch", "print_cache", if (it) "on" else "off") }
     if (c.model !in listOf("A1", "A1 mini", "P1P", "A2L")) {
-        (p.flag("door_open_check") ?: (p.str("cfg")?.toLongOrNull(16)?.let { ((it shr 20) and 3L) != 0L }) ?: p.bit("home_flag", 26))?.let { add("switch", "door_open_check", if (it) "on" else "off") }
+        (p.flag("door_open_check") ?: (p.str("cfg")?.let { hexBits(it, 20, 2) }?.let { it != 0 }) ?: p.bit("home_flag", 26))?.let { add("switch", "door_open_check", if (it) "on" else "off") }
         // Only home_flag bit 23 follows the door: on a real X1C `stat` bit 23 stays set whether the door is open or closed.
         p.bit("home_flag", 23)?.let { add("binary_sensor", "door_open", if (it) "on" else "off") }
     }

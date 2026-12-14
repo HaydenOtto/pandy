@@ -116,6 +116,13 @@ class DeviceControlRegressionTest {
         } finally { printer.stop() }
     }
 
+    @Test fun multiBitCapabilityFieldsReadSixtyFourBitValues() {
+        assertEquals(3, hexBits("8000000000006000", 13, 2))
+        assertEquals(1, hexBits("0x100000", 20, 2))
+        assertEquals(0, hexBits("8000000000000000", 20, 2))
+        assertEquals(null, hexBits("not hex", 0, 2))
+    }
+
     // ---------- AMS slots on the printer picture ----------
 
     private fun amsPrinter(vararg trays: Pair<Int, String?>): Printer {
