@@ -26,6 +26,15 @@ class SequenceEnginesTest {
             assertTrue(javaClass.classLoader!!.getResource("sequence-$id/manifest.json") != null, "engine $id has no sliced plates (tools/sequence_fixtures.py --engine $id)")
         }
     }
+
+    /** The plates between the two engines' rod rules really split them: one engine accepts, the other refuses. */
+    @Test fun theRodBandPlatesSplitTheEngines() {
+        fun results(id: String) = Json.parseToJsonElement(javaClass.classLoader!!.getResourceAsStream("sequence-$id/manifest.json")!!.readBytes().decodeToString())
+            .jsonObject.filterKeys { it.endsWith("-rod-band") }.mapValues { it.value.jsonObject["result"]!!.jsonPrimitive.content }
+        val bambu = results("bambu"); val orca = results("orca")
+        assertEquals(6, bambu.size); assertEquals(bambu.keys, orca.keys)
+        for (name in bambu.keys) assertTrue(bambu[name] != orca[name], "$name: both ${bambu[name]}")
+    }
 }
 
 /** Bambu Studio 2.8, the plugin's Bambu engine: Bambu Studio counts objects level for the rod within dist_to_rod. */
@@ -223,6 +232,7 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
      * equivalence runs) passes: the check must not refuse what Bambu Studio and the engine produce. Skipped without it.
      */
     @Test fun corpusPasses() {
+        // Engine-independent: any folder of sliced files, from either engine; run once, by the Bambu class.
         val root = System.getenv("PANDY_GCODE_CORPUS")?.takeIf { engine == "bambu" }?.let(::File) ?: return
         val limit = System.getenv("PANDY_GCODE_CORPUS_LIMIT")?.toIntOrNull() ?: Int.MAX_VALUE
         val seen = HashSet<String>()
