@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
-import io.github.gccammelli.pandy.MAX_PRINTER_NAME
+import io.github.gccammelli.pandy.capPrinterName
 import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.amsId
 import io.github.gccammelli.pandy.displayName
@@ -440,8 +440,12 @@ fun PrinterSettingsScreen(p: Printer) {
 @Composable
 private fun RenameSheet(p: Printer, close: () -> Unit) {
     var text by remember { mutableStateOf(Repo.printerName(p.serial) ?: p.name) }
-    Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = { Repo.renamePrinter(p.serial, text); close() }) {
-        androidx.compose.material3.OutlinedTextField(text, { text = it.take(MAX_PRINTER_NAME) }, Modifier.fillMaxWidth(), singleLine = true,
+    Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = {
+        // Saving the printer's own name untouched keeps following it, rather than pinning today's name.
+        if (Repo.printerName(p.serial) != null || text.trim() != p.name) Repo.renamePrinter(p.serial, text)
+        close()
+    }) {
+        androidx.compose.material3.OutlinedTextField(text, { text = it.capPrinterName() }, Modifier.fillMaxWidth(), singleLine = true,
             label = { T("Name", 14.sp, C.Sub) })
         Gap(8.dp)
         T("Only Pandy uses this name; the printer and Bambu's apps keep theirs. Leave it empty to use the name the printer announces.", 12.sp, C.Sub, lh = 17.sp)

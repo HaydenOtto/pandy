@@ -45,7 +45,12 @@ class RepositorySettingsTest {
         assertEquals(mapOf("PLA|white" to 1, "PETG|green" to 3), Repo.filamentPreset("serial"))
         settings["filament_preset_serial"] = "invalid,PLA|white:1,PETG|green:not-number,no-separator:2"
         assertEquals(mapOf("PLA|white" to 1), Repo.filamentPreset("serial"))
+        Repo.renamePrinter("serial", "  Workshop  ")
+        assertEquals("Workshop", Repo.printerName("serial"))
+        assertEquals("Workshop", Repo.directName(Repo.lan!!)) // the printer picker shows it too
+        assertEquals("x".repeat(39), ("x".repeat(39) + "\uD83D\uDDA8").capPrinterName()) // no half emoji at the cap
         Repo.removeDirectPrinter()
+        assertNull(Repo.printerName("serial")) // disconnecting forgets the name
         assertNull(Repo.lan); assertFalse(Repo.connected)
         assertEquals("http://localhost:8737", Repo.slicerUrl)
         Repo.setSlicer(" ", " ")

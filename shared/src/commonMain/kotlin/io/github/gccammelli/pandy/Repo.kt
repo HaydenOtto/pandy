@@ -26,6 +26,9 @@ data class UiState(val on: Boolean = false, val printers: List<Printer>? = null,
 /** The longest name Pandy keeps for a printer. */
 const val MAX_PRINTER_NAME = 40
 
+/** At most [MAX_PRINTER_NAME] characters, never cutting an emoji or other surrogate pair in half. */
+fun String.capPrinterName(): String = take(MAX_PRINTER_NAME).let { if (it.isNotEmpty() && it.last().isHighSurrogate()) it.dropLast(1) else it }
+
 object Repo {
     private lateinit var store: PlatformStorage
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -81,7 +84,7 @@ object Repo {
 
     /** Names the printer in Pandy only (the printer and Home Assistant are left as they are); blank goes back to its own name. */
     fun renamePrinter(serial: String, name: String) {
-        val clean = name.trim().take(MAX_PRINTER_NAME).takeIf { it.isNotEmpty() }
+        val clean = name.trim().capPrinterName().takeIf { it.isNotEmpty() }
         store.settings.putString("printer_name_$serial", clean)
         state.update { s -> s.copy(printers = s.printers?.map { if (it.serial == serial) it.renamed(clean) else it }) }
     }
