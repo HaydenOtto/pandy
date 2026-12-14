@@ -126,6 +126,9 @@ class LayerTarget(val bin: Double, val values: DoubleArray, val features: List<D
 object LayerPlanner {
     /** Target bins: fine enough for the thinnest layers, coarse enough for a 300 mm part. */
     const val BIN = 0.01
+    /** Taller than any printer (a model in the wrong units): targets stop here, and such an object can't have custom layers. */
+    const val MAX_HEIGHT = 2000.0
+    private fun bins(height: Double) = ceil(min(height, MAX_HEIGHT) / BIN - EPS).toInt().coerceAtLeast(1)
     /** A face this close to horizontal is a flat face: a boundary lands on it rather than thinning layers around it. */
     private const val FLAT = 0.9999
     /** Flat area needed, at one height, for it to count as a feature (mm²): stray facets don't. */
@@ -137,7 +140,7 @@ object LayerPlanner {
      * mesh for uniform and range-only layers.
      */
     fun target(settings: LayerHeights, height: Double, limits: LayerLimits, positions: FloatArray? = null, indices: IntArray? = null): LayerTarget {
-        val n = max(1, ceil(height / BIN - EPS).toInt())
+        val n = bins(height)
         val values = DoubleArray(n) { limits.layer.coerceIn(limits.min, limits.max) }
         val features = ArrayList<Double>()
         val adaptive = settings.adaptive
@@ -288,14 +291,18 @@ object LayerPlanner {
      * the same where they overlap): one stack for every object, each height as thin as the most demanding object there
      * asks; each object then prints the part of the stack below its top. Otherwise each object has its own stack.
      */
-    fun plate(inputs: List<LayerInput>, limits: LayerLimits, shared: Boolean): PlateLayers {
+    fun plate(all: List<LayerInput>, limits: LayerLimits, shared: Boolean): PlateLayers {
+        // An object taller than any printer (problems() says so) is not planned: no millions of layers for a typo.
+        if (all.any { !(it.height <= MAX_HEIGHT) }) return PlateLayers(all.map { ObjectLayers(it.name, it.height, LayerPlan(doubleArrayOf(limits.first)), null) },
+            emptyList(), emptyList(), false)
+        val inputs = all
         val errors = ArrayList<String>(); val notes = ArrayList<String>()
         if (inputs.none { it.custom }) return PlateLayers(inputs.map { ObjectLayers(it.name, it.height, uniform(it.height, limits), null) }, errors, notes, false)
         if (!limits.allows(limits.first)) errors += "The first layer (${formatNumber(limits.first)} mm) is outside this printer's " +
             "${formatNumber(limits.min)}–${formatNumber(limits.max)} mm: variable layer heights can't start on it."
         val objects = if (shared && inputs.size > 1) {
             val tallest = inputs.maxOf { it.height }
-            val n = max(1, ceil(tallest / BIN - EPS).toInt())
+            val n = bins(tallest)
             val values = DoubleArray(n) { limits.max }
             for (input in inputs) for (i in 0 until min(n, input.target.values.size)) values[i] = min(values[i], input.target.values[i])
             val stack = plan(LayerTarget(BIN, values, inputs.flatMap { it.target.features + it.height }), tallest, limits, inputs.map { it.height })
@@ -306,9 +313,10 @@ object LayerPlanner {
                 ObjectLayers(input.name, input.height, LayerPlan(stack.heights.copyOfRange(0, k)), if (stack.count > 1) master.subList(0, ends[i]).toList() else null)
             }
         } else inputs.map { input ->
-            if (!input.custom) return@map ObjectLayers(input.name, input.height, uniform(input.height, limits), null)
-            val p = plan(input.target, input.height, limits)
-            ObjectLayers(input.name, input.height, p, if (p.count > 1) profile(p, p.count, input.height) else null)
+            val p = if (input.custom) plan(input.target, input.height, limits) else null
+            // Too short for a second layer of its own: no profile, so the engine's own layers, and the plan says so.
+            if (p == null || p.count <= 1) ObjectLayers(input.name, input.height, uniform(input.height, limits), null)
+            else ObjectLayers(input.name, input.height, p, profile(p, p.count, input.height))
         }
         for (o in objects) {
             val profile = o.profile ?: continue
@@ -335,6 +343,7 @@ object LayerPlanner {
     /** Problems with an object's settings for these limits: they stop the slice, with what to change. */
     fun problems(name: String, settings: LayerHeights, height: Double, limits: LayerLimits): List<String> {
         val out = ArrayList<String>()
+        if (!settings.isUniform && !(height <= MAX_HEIGHT)) out += "$name is ${formatNumber(round2(height))} mm tall, taller than any printer: check its units."
         val ranges = settings.ranges.sortedBy { it.from }
         for (r in ranges) {
             val what = "$name: the ${formatNumber(r.height)} mm range from ${formatNumber(r.from)} to ${formatNumber(r.to)} mm"

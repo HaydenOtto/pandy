@@ -224,3 +224,16 @@ class SliceRefusalTest {
         assertEquals(SliceState.Failed("Some objects are too close; your extruder will collide with them."), s.state)
     }
 }
+
+class LayerLimitsMissingTest {
+    @Test fun customLayersWithoutALayerHeightStopTheSliceInsteadOfPrintingUniform() = runBlocking {
+        val files = studioTestProfiles.toMutableMap()
+        files["profiles/BBL/process/std.json"] = files.getValue("profiles/BBL/process/std.json").replace("\"layer_height\":\"0.2\",", "")
+        val s = Studio(StudioTestHost(files), this); s.load().join()
+        s.addSample("cube", Shapes.box(10f, 10f, 10f))
+        assertNull(s.layerPlan(), "uniform: nothing to plan, the engine's own layers")
+        s.setLayers(s.scene.objects[0].id, LayerHeights(Adaptive()))
+        s.slice()
+        assertTrue((s.state as SliceState.Failed).message.contains("layer height"))
+    }
+}

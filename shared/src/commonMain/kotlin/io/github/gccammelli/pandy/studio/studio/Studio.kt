@@ -365,7 +365,9 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
      * slice. Null until presets are loaded. Objects share one stack when the plate has a prime tower.
      */
     fun layerPlan(objects: List<PlateObject> = scene.objects): PlateLayers? {
-        val limits = layerLimits() ?: return null
+        val limits = layerLimits() ?: return if (printer != null && process != null && objects.any { !it.layers.isUniform })
+            PlateLayers(emptyList(), listOf("Variable layer heights need the process's layer height, which these presets don't give."), emptyList(), false)
+        else null
         val errors = ArrayList<String>()
         val inputs = objects.map { o ->
             val (mesh, height) = placed(o)

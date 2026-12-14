@@ -45,7 +45,7 @@ fun layersLabel(l: LayerHeights) = when {
     else -> "Uniform"
 }
 
-private fun mm(v: Double) = LayerPlanner.formatNumber(kotlin.math.round(v * 1000) / 1000)
+private fun mm(v: Double) = LayerPlanner.formatNumber(kotlin.math.round(v * 1000) / 1000).removeSuffix(".0")
 
 /**
  * One object's layer heights, as Bambu Studio's and OrcaSlicer's variable layer height tool and height range modifiers
@@ -138,9 +138,11 @@ private fun LayerChart(heights: DoubleArray, tops: DoubleArray, min: Double, max
         fun y(h: Double) = size.height - 8f - ((h - min) / span).toFloat().coerceIn(0f, 1f) * (size.height - 16f)
         drawLine(line, Offset(0f, y(max)), Offset(size.width, y(max)), 1f)
         drawLine(line, Offset(0f, y(min)), Offset(size.width, y(min)), 1f)
+        // A step line: each layer flat across its own height, a riser where the next one changes.
         var z = 0.0
         for (i in heights.indices) {
             val x0 = (z / top).toFloat() * size.width; z = tops[i]; val x1 = (z / top).toFloat() * size.width
+            if (i > 1) drawLine(accent, Offset(x0, y(heights[i - 1])), Offset(x0, y(heights[i])), 2f)
             drawLine(if (i == 0) sub else accent, Offset(x0, y(heights[i])), Offset(x1, y(heights[i])), 3f)
         }
     }
@@ -163,9 +165,9 @@ private fun RangeEditor(objectHeight: Double, limits: Pair<Double, Double>?, def
         else -> null
     }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        NumberField("From mm", from, Modifier.weight(1f).testTag("range-from")) { from = it }
-        NumberField("To mm", to, Modifier.weight(1f).testTag("range-to")) { to = it }
-        NumberField("Layer mm", height, Modifier.weight(1f).testTag("range-height")) { height = it }
+        NumberField("From mm", "range-from", from, Modifier.weight(1f)) { from = it }
+        NumberField("To mm", "range-to", to, Modifier.weight(1f)) { to = it }
+        NumberField("Layer mm", "range-height", height, Modifier.weight(1f)) { height = it }
     }
     Gap(4.dp)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,10 +178,10 @@ private fun RangeEditor(objectHeight: Double, limits: Pair<Double, Double>?, def
 }
 
 @Composable
-private fun NumberField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) = Column(modifier) {
+private fun NumberField(label: String, tag: String, value: String, modifier: Modifier, onChange: (String) -> Unit) = Column(modifier) {
     T(label, 12.sp, C.Sub)
     Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
         BasicTextField(value, onChange, singleLine = true, textStyle = TextStyle(fontSize = 16.sp, color = C.Text), cursorBrush = SolidColor(C.Accent),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().testTag(tag))
     }
 }

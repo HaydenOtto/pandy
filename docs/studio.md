@@ -50,6 +50,27 @@ slicer** again.
   installed, Studio opens on the plugin's default engine.
 * **Presets**: the selected engine's printer, filament and process presets, read from the plugin. A new plate starts on the
   printer selected in Pandy.
+* **Layer heights** (tap an object, then its **Uniform** button): each object can have its own layer heights, as
+  with Bambu Studio's and OrcaSlicer's variable layer height tool:
+  * **Adaptive**: thin layers where the surface is close to flat, thick ones on upright walls. **Quality** goes from
+    the fastest the printer allows to the finest; **Smoothing** evens out sudden changes over up to ten layers, and
+    **Keep the finest layers** stops it from thickening them.
+  * **Height ranges**: layers of a set height between two heights (for example 0.1 mm for a detailed band). A range
+    wins over adaptive heights, and its layers are never thicker than asked.
+  * The chart shows the result, bed to top, with the printer's limits. Every layer stays within what the printer's
+    nozzles allow, the first layer is the process's, a layer ends exactly on the object's top, and a layer boundary
+    lands on flat steps and range ends where the limits allow it.
+  * **Use these on every object of the plate** copies the settings; **Reset to uniform layers** goes back to the
+    process's layer height.
+  * Objects print each with their own layers. With a **prime tower** (several filaments, or a smooth timelapse) the
+    slicers need the same layers on every object, so the plate prints one shared stack, as fine at each height as the
+    finest object needs; each object ends within half a layer of its top, as uniform layers do. This works by layer
+    and by object.
+  * Pandy checks before slicing: a range outside the printer's limits, a first layer outside them, organic tree
+    supports (the slicers don't allow variable layers with them), and on OrcaSlicer a filament's Z shrinkage
+    compensation stop the slice with what to change. After slicing it checks that every planned layer is in the file.
+  * Layer heights are read from 3MF files made by Bambu Studio and OrcaSlicer (their height profile and height
+    ranges) and written with every slice, with Pandy's own settings alongside.
 * **Slice**, then **Preview** shows the layers, time and filament.
 * **Print** opens Pandy's print sheet: the printer, which loaded spool each filament uses, and the usual options.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
@@ -81,7 +102,7 @@ Slicing is slower than on a computer: seconds for a small part, minutes for a fu
 
 ## Limits
 
-* One plate, whole objects: no painting, modifiers, cutting or per-object settings.
+* One plate, whole objects: no painting, modifiers or cutting. The only per-object settings are layer heights.
 * The editor takes plain STL and 3MF files, not projects. On Android, the print sheet has **Open in Pandy Studio** for
   plain files, but not projects. A 3MF project (several plates, its own print settings) opened with Pandy goes to the
   print sheet the Models tab uses instead, which slices the original project with the slicer selected for model prints

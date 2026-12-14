@@ -208,9 +208,14 @@ class LayerPlannerTest {
             // Every layer within the limits, unless the limits can't split what's left (max < 2 x min): then the top
             // can't be reached exactly and the engine check below must catch it.
             val canLand = max >= 2 * min
-            if (canLand) {
-                runCatching { LayerShapes.assertSound(p, h, limits) }.onFailure { throw AssertionError("$label: ${it.message}", it) }
-                runCatching { LayerShapes.assertEngineReproduces(p, h, limits) }.onFailure { throw AssertionError("$label: ${it.message}", it) }
+            val sound = runCatching { LayerShapes.assertSound(p, h, limits); LayerShapes.assertEngineReproduces(p, h, limits) }
+            if (canLand) sound.onFailure { throw AssertionError("$label: ${it.message}", it) }
+            else if (p.heights.drop(1).any { !limits.allows(it) }) {
+                // Narrow limits (max under twice min) can leave no way to land on the top within them: then the plate
+                // check must stop the slice rather than send a layer the nozzle can't print.
+                val target = LayerPlanner.target(settings, h, limits, scaled.positions, scaled.indices)
+                val plate = LayerPlanner.plate(listOf(LayerInput("o", h, target, true)), limits, shared = false)
+                assertTrue(plate.errors.isNotEmpty(), "$label: a layer outside the limits must be refused")
             }
         }
     }
@@ -286,6 +291,24 @@ class LayerPlannerTest {
             assertEquals(longest.subList(0, o.profile!!.size), o.profile, o.name)
             assertTrue(abs(o.plan.top - o.height) < l.max / 2 + 1e-9, "${o.name} ends within half a layer of its top, as uniform layers do")
         }
+    }
+
+    @Test fun anObjectTooShortForASecondLayerKeepsTheEnginesOwnLayers() {
+        // 0.25 mm with 0.08 mm process layers: the engine adds a second layer, so the plan must say so too.
+        val limits = LayerLimits(0.2, 0.08, 0.08, 0.28)
+        val chip = Shapes.box(10f, 10f, 0.25f)
+        val plate = LayerPlanner.plate(listOf(LayerShapes.input("chip", chip, LayerHeights(Adaptive()), limits)), limits, shared = false)
+        assertNull(plate.objects[0].profile)
+        assertEquals(LayerPlanner.uniform(0.25, limits).tops.toList(), plate.objects[0].plan.tops.toList())
+        assertEquals(2, plate.objects[0].plan.count)
+    }
+
+    @Test fun aModelInTheWrongUnitsIsRefusedNotAllocated() {
+        val huge = 1e7
+        val t = LayerPlanner.target(LayerHeights(Adaptive()), huge, l, Shapes.box(1f, 1f, 1e7f).positions, Shapes.box(1f, 1f, 1e7f).indices)
+        assertTrue(t.values.size <= (LayerPlanner.MAX_HEIGHT / LayerPlanner.BIN).toInt() + 1)
+        assertTrue(LayerPlanner.problems("Tower", LayerHeights(Adaptive()), huge, l).single().contains("taller than any printer"))
+        assertTrue(LayerPlanner.problems("Tower", LayerHeights.UNIFORM, huge, l).isEmpty(), "uniform objects are the engine's business")
     }
 
     // ---------- the 3MF text and the G-code check ----------

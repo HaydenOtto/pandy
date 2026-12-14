@@ -17,6 +17,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.graphics.asAndroidBitmap
 import io.github.gccammelli.pandy.PlatformUi
 import io.github.gccammelli.pandy.studio.LocalPlatform
 import io.github.gccammelli.pandy.studio.Platform
@@ -261,5 +266,42 @@ class PlateScreenTest {
         assertEquals(hexColor("#FF7D38"), featureColor(io.github.gccammelli.pandy.studio.gcode.Feature.entries.first()))
         assertEquals(hexColor("#E0409C"), hexColor("zzz"))
         assertEquals(androidx.compose.ui.graphics.Color(0xFF00AE42), hexColor("#00AE42"))
+    }
+
+    /** Saves what the screen shows when PANDY_SHOTS names a folder (pictures for a pull request). */
+    private fun shot(name: String) {
+        val dir = System.getenv("PANDY_SHOTS") ?: return
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        java.io.File(dir, "$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun theLayersSheetSetsAdaptiveLayersRangesAndResets() {
+        studio.addSample("Ball", io.github.gccammelli.pandy.studio.model.Shapes.lathe((0..40).map { i ->
+            val t = Math.PI * i / 40; (if (i == 0 || i == 40) 0f else (10 * Math.sin(t)).toFloat()) to (10 - 10 * Math.cos(t)).toFloat() }, 48))
+        val o = scene.objects.single()
+        show()
+        text("Uniform").performClick()
+        text("Layer heights · Ball").assertExists()
+        compose.onNodeWithTag("layers-summary").assertExists()
+        compose.runOnIdle { assertEquals(100, studio.layerPlan()!!.objects[0].plan.count) } // 20 mm in 0.2 mm layers
+        shot("layers-uniform")
+        compose.onAllNodesWithText("Adaptive").onFirst().performClick()
+        compose.runOnIdle { assertNotNull(o.layers.adaptive); assertTrue(studio.layerPlan()!!.objects[0].plan.count != 100) }
+        text("Quality").assertExists(); text("Smoothing").assertExists()
+        shot("layers-adaptive")
+        compose.onNodeWithTag("layers-add-range").performScrollTo().performClick()
+        compose.onNodeWithTag("range-from").performTextReplacement("2")
+        compose.onNodeWithTag("range-to").performTextReplacement("5")
+        compose.onNodeWithTag("range-height").performTextReplacement("0.4")
+        text("Layers of 0.07–0.3 mm on this printer").assertExists() // the test printer: Bambu's defaults for a 0.4 nozzle
+        compose.onNodeWithTag("range-height").performTextReplacement("0.1")
+        compose.onNodeWithTag("range-add").performClick()
+        compose.runOnIdle { assertEquals(listOf(io.github.gccammelli.pandy.studio.layers.HeightRange(2.0, 5.0, 0.1)), o.layers.ranges) }
+        text("2–5 mm").performScrollTo().assertExists()
+        shot("layers-range")
+        compose.onNodeWithTag("layers-reset").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(o.layers.isUniform) }
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onAllNodesWithText("Uniform").onFirst().assertExists()
     }
 }
