@@ -239,6 +239,7 @@ private fun QuickSettings(studio: Studio, nav: StudioNav) {
 private fun ObjectPanel(studio: Studio, o: PlateObject) {
     val scene = studio.scene
     var moving by remember { mutableStateOf(false) }
+    var layering by remember { mutableStateOf(false) }
     fun changed() { scene.touch(); studio.invalidate() }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +248,8 @@ private fun ObjectPanel(studio: Studio, o: PlateObject) {
                 val s = o.worldBounds().size
                 T("${s.x.fmt()} × ${s.y.fmt()} × ${s.z.fmt()} mm", 13.sp, C.Sub)
             }
+            Spacer(Modifier.width(8.dp))
+            Chip(Icons.Default.Layers, layersLabel(o.layers), !o.layers.isUniform) { layering = true }
             Spacer(Modifier.width(8.dp))
             Chip(Icons.Default.SwapHoriz, "Plate ${scene.current + 1}") { moving = true }
             Spacer(Modifier.width(10.dp))
@@ -270,6 +273,7 @@ private fun ObjectPanel(studio: Studio, o: PlateObject) {
         }
     }
     if (moving) MovePlateSheet(studio, o) { moving = false }
+    if (layering) LayersSheet(studio, o) { layering = false }
 }
 
 fun Float.fmt(d: Int = 1): String { val p = listOf(1f, 10f, 100f)[d.coerceIn(0, 2)]; val v = kotlin.math.round(this * p) / p; return if (d == 0) v.toInt().toString() else v.toString() }

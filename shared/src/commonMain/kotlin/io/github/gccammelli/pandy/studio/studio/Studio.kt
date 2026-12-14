@@ -14,6 +14,11 @@ import io.github.gccammelli.pandy.studio.io.Stl
 import io.github.gccammelli.pandy.studio.io.ThreeMf
 import io.github.gccammelli.pandy.studio.io.Zip
 import io.github.gccammelli.pandy.studio.io.SceneObject
+import io.github.gccammelli.pandy.studio.layers.LayerHeights
+import io.github.gccammelli.pandy.studio.layers.LayerInput
+import io.github.gccammelli.pandy.studio.layers.LayerLimits
+import io.github.gccammelli.pandy.studio.layers.LayerPlanner
+import io.github.gccammelli.pandy.studio.layers.PlateLayers
 import io.github.gccammelli.pandy.studio.model.Mat4
 import io.github.gccammelli.pandy.studio.slicer.Preset
 import io.github.gccammelli.pandy.studio.slicer.PresetLibrary
@@ -32,7 +37,7 @@ import kotlinx.coroutines.withContext
 sealed class SliceState {
     data object Idle : SliceState()
     data class Running(val status: String, val progress: Float?) : SliceState()
-    class Done(val run: SliceRun, val gcode: GcodeModel, val warnings: List<String>) : SliceState()
+    class Done(val run: SliceRun, val gcode: GcodeModel, val warnings: List<String>, val layers: PlateLayers? = null) : SliceState()
     data class Failed(val message: String) : SliceState()
 }
 
@@ -312,11 +317,89 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
         }
     }
 
-    fun job(): SliceJob? {
+    /** [layers]: the plate's layer plan, whose height profiles go into the 3MF (layerPlan() when not given). */
+    fun job(layers: PlateLayers? = layerPlan()): SliceJob? {
         val p = printer ?: return null; val pr = process ?: return null
         if (filaments.isEmpty() || scene.objects.isEmpty()) return null
-        return SliceJob(ThreeMf.writePlain(scene.sceneObjects(), plate.slicerName), p.name, pr.name, filaments.map { it.first.name }, overrides.toMap(),
-            printerIncludes = library?.includes(p.name).orEmpty())
+        return SliceJob(ThreeMf.writePlain(scene.sceneObjects(), plate.slicerName, layers?.objects?.map { it.profile }.orEmpty()), p.name, pr.name,
+            filaments.map { it.first.name }, overrides.toMap(), printerIncludes = library?.includes(p.name).orEmpty())
+    }
+
+    /** A setting as the slice will see it: the process's (with the user's changes), else the printer's. */
+    private fun option(key: String): String? = value(key)?.first ?: printer?.string(key)
+
+    /**
+     * The layer heights this printer and process allow: the first layer and layer height from the process, the
+     * limits of every nozzle from the printer. Null until presets are loaded or when they give no layer height.
+     */
+    fun layerLimits(): LayerLimits? {
+        val p = printer ?: return null
+        fun numbers(s: Setting?) = when (s) { is Setting.Many -> s.values; is Setting.One -> listOf(s.value); null -> emptyList() }
+            .mapNotNull { it.trim().toDoubleOrNull() }
+        val layer = option("layer_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
+        val first = option("initial_layer_print_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: layer
+        return runCatching { LayerLimits.of(numbers(p["nozzle_diameter"]), numbers(p["min_layer_height"]), numbers(p["max_layer_height"]), layer, first) }.getOrNull()
+    }
+
+    /**
+     * Whether the slice will have a prime tower: it is on, not a vase, and the plate's objects use several filaments, or
+     * a smooth timelapse (or the H2D's wrapping detection) needs one. The engine leaves the tower out when every object
+     * uses one filament, however many the job lists (checked against Bambu Studio's command line). A missing setting
+     * counts as on, the stricter case for layer heights; the engine still refuses layers a tower can't take.
+     */
+    fun primeTower(): Boolean = (option("enable_prime_tower") ?: "1") == "1" && option("spiral_mode") != "1" &&
+        (scene.objects.map { it.filament }.distinct().size > 1 || option("timelapse_type") == "1" || option("enable_wrapping_detection") == "1")
+
+    /** Each object's mesh as placed, from Z 0 at its bottom, and its height. */
+    private fun placed(o: PlateObject): Pair<io.github.gccammelli.pandy.studio.model.Mesh, Double> {
+        val world = o.mesh.transformed(o.transform())
+        val b = world.bounds()
+        if (b.isEmpty) return world to 0.0
+        val p = world.positions
+        for (i in 2 until p.size step 3) p[i] -= b.min.z
+        return world to (b.max.z - b.min.z).toDouble()
+    }
+
+    /**
+     * The layer plan of the plate being edited: each object's layers and engine height profile, and what stops the
+     * slice. Null until presets are loaded. Objects share one stack when the plate has a prime tower.
+     */
+    fun layerPlan(objects: List<PlateObject> = scene.objects): PlateLayers? {
+        val limits = layerLimits() ?: return null
+        val errors = ArrayList<String>()
+        val inputs = objects.map { o ->
+            val (mesh, height) = placed(o)
+            errors += LayerPlanner.problems(o.name, o.layers, height, limits)
+            val target = if (o.layers.adaptive != null) LayerPlanner.target(o.layers, height, limits, mesh.positions, mesh.indices)
+                else LayerPlanner.target(o.layers, height, limits)
+            LayerInput(o.name, height, target, !o.layers.isUniform)
+        }
+        val plan = LayerPlanner.plate(inputs, limits, primeTower())
+        if (plan.custom) {
+            if (option("enable_support") == "1" && option("support_type")?.startsWith("tree") == true && option("support_style") == "tree_organic")
+                errors += "Variable layer heights don't work with organic tree supports: choose another support style, or uniform layers."
+            if (engine?.id == "orca" && filaments.any { (f, _) -> f.string("filament_shrinkage_compensation_z")?.removeSuffix("%")?.toDoubleOrNull()?.let { it != 100.0 } == true })
+                errors += "Variable layer heights don't work with a filament's Z shrinkage compensation: set it to 100% or use uniform layers."
+            if (plan.shared && option("independent_support_layer_height") == "1" && option("enable_support") == "1")
+                errors += "The prime tower needs supports on the objects' layers: turn off independent support layer height."
+            if (plan.shared && option("precise_z_height") == "1" && plan.objects.any { kotlin.math.abs(it.plan.top - it.height) > 1e-4 })
+                errors += "Precise Z height would change the shared layers the prime tower needs: turn it off, or give the objects heights the layers can end on."
+        }
+        return if (errors.isEmpty()) plan else PlateLayers(plan.objects, errors + plan.errors, plan.notes, plan.shared)
+    }
+
+    /** Sets an object's layer heights. */
+    fun setLayers(id: Long, layers: LayerHeights) {
+        val o = scene.allObjects.firstOrNull { it.id == id } ?: return
+        if (o.layers == layers) return
+        o.layers = layers; scene.touch(); invalidate()
+    }
+
+    /** Gives every object on the plate being edited the layer settings of object [id]. */
+    fun shareLayers(id: Long) {
+        val from = scene.objects.firstOrNull { it.id == id } ?: return
+        scene.objects.forEach { it.layers = from.layers }
+        scene.touch(); invalidate()
     }
 
     /** The plate's filaments as a print needs them: slot (from 1), type and colour of each one an object uses. */
@@ -331,31 +414,39 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
     val canSlice get() = printer != null && process != null && filaments.isNotEmpty() && scene.objects.isNotEmpty()
 
     fun slice() {
-        val job = job() ?: return
+        val layers = layerPlan()
+        if (layers != null && layers.errors.isNotEmpty()) { sliceJob?.cancel(); state = SliceState.Failed(layers.errors.distinct().joinToString("\n")); return }
+        val job = job(layers) ?: return
+        val raft = (option("raft_layers")?.toIntOrNull() ?: 0) > 0
         sliceJob?.cancel()
         state = SliceState.Running("Preparing", null)
         sliceJob = scope.launch {
+            val refusal = arrayOfNulls<String>(1)
             val run = try {
-                platform.slice(job) { line -> progressOf(line)?.let { (status, p) -> state = SliceState.Running(status, p) } }
+                platform.slice(job) { line ->
+                    validateError(line)?.let { refusal[0] = it }
+                    progressOf(line)?.let { (status, p) -> state = SliceState.Running(status, p) }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                state = SliceState.Failed(e.message ?: e.toString()); return@launch
+                state = SliceState.Failed(refusal[0] ?: e.message ?: e.toString()); return@launch
             }
             ensureActive()
             if (!run.ok) {
-                state = SliceState.Failed(run.outcome?.message?.takeIf { it.isNotBlank() && it != "Success." } ?: ("The slicer stopped (code ${run.exitCode})." + run.log.takeLast(3).joinToString("\n", "\n")))
+                state = SliceState.Failed(failureReason(run))
                 return@launch
             }
             state = SliceState.Running("Loading preview", 1f)
             val (model, warnings) = withContext(Dispatchers.Default) {
                 val text = Zip.read(run.sliced!!)["Metadata/plate_1.gcode"]?.decodeToString() ?: ""
-                GcodeParser.parse(text) to Safety.problems(text)
+                val parsed = GcodeParser.parse(text)
+                parsed to (Safety.problems(text) + (layers?.let { LayerPlanner.verify(parsed.layers.map { it.z.toDouble() }, it, raft) }.orEmpty()))
             }
             scene.preview = model
             scene.layerLow = 1; scene.layerHigh = model.layers.size
             scene.mode = ViewMode.PREVIEW
-            state = SliceState.Done(run, model, warnings)
+            state = SliceState.Done(run, model, warnings, layers)
         }
     }
 
@@ -372,6 +463,19 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             "support" to ("Generating supports" to .65f), "export_gcode" to ("Writing G-code" to .8f), "gcode" to ("Writing G-code" to .8f),
             "export_3mf" to ("Packing the file" to .95f),
         )
+
+        /**
+         * Why a slice failed. Bambu Studio's command line reports a refused plate as "There are some incorrect slicing
+         * parameters in the 3mf"; its log has the real reason ("got error when validate: …", e.g. a prime tower over
+         * mismatched layers, or objects too close for printing one by one), which is what the user needs.
+         */
+        fun failureReason(run: SliceRun): String {
+            return run.log.asReversed().firstNotNullOfOrNull(::validateError) ?: run.outcome?.message?.takeIf { it.isNotBlank() && it != "Success." }
+                ?: ("The slicer stopped (code ${run.exitCode})." + run.log.takeLast(3).joinToString("\n", "\n"))
+        }
+
+        /** The reason in a log line "… got error when validate: The prime tower …", or null. */
+        fun validateError(line: String): String? = line.substringAfter("got error when validate:", "").trim().takeIf { it.isNotEmpty() }
 
         fun progressOf(line: String): Pair<String, Float>? = STEPS.firstOrNull { line.contains(it.first, ignoreCase = true) }?.second
     }

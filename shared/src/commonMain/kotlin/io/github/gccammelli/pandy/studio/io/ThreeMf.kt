@@ -2,13 +2,15 @@
 // Copyright (c) Giancarlo Cammelli
 package io.github.gccammelli.pandy.studio.io
 
+import io.github.gccammelli.pandy.studio.layers.LayerHeights
+import io.github.gccammelli.pandy.studio.layers.LayerPlanner
 import io.github.gccammelli.pandy.studio.model.Mat4
 import io.github.gccammelli.pandy.studio.model.Mesh
 import io.github.gccammelli.pandy.studio.model.Vec3
 import kotlin.math.floor
 
-/** A named mesh placement in a 3MF scene. */
-data class SceneObject(val name: String, val mesh: Mesh, val transform: Mat4)
+/** A named mesh placement in a 3MF scene, with its layer heights (uniform unless the file or the editor set them). */
+data class SceneObject(val name: String, val mesh: Mesh, val transform: Mat4, val layers: LayerHeights = LayerHeights.UNIFORM)
 
 /** Reads common 3MF package layouts and writes a deterministic plain project. */
 object ThreeMf {
@@ -32,6 +34,7 @@ object ThreeMf {
         val rootModel=document("3D/3dmodel.model",primary)
         val result=ArrayList<Pair<Pair<String,Int>,SceneObject>>();val builds=rootModel.root.child("build")?.children.orEmpty().filter { it.name.local()=="item" }
         var number=1; val seen=HashMap<String,Int>()
+        val layers=LayerFiles.read(entries, rootModel.objects.keys.toList())
         for(item in builds) {
             val objectId=item.attrs["objectid"] ?: throw IllegalArgumentException("3MF build item has no objectid")
             val instance=seen.getOrElse(objectId) { 0 }; seen[objectId]=instance+1
@@ -41,7 +44,7 @@ object ThreeMf {
             val transform=parseTransform(item.attrs["transform"])
             val scaled=scaleMesh(mesh,rootModel.unit)
             val mmTransform=Mat4.translation(transform.m[12]*rootModel.unit,transform.m[13]*rootModel.unit,transform.m[14]*rootModel.unit) * Mat4(floatArrayOf(transform.m[0],transform.m[1],transform.m[2],0f,transform.m[4],transform.m[5],transform.m[6],0f,transform.m[8],transform.m[9],transform.m[10],0f,0f,0f,0f,1f))
-            result.add((objectId to instance) to SceneObject(node.attrs["name"] ?: "Object $number",scaled,mmTransform));number++
+            result.add((objectId to instance) to SceneObject(node.attrs["name"] ?: "Object $number",scaled,mmTransform,layers[objectId] ?: LayerHeights.UNIFORM));number++
         }
         return result
     }
@@ -146,10 +149,12 @@ object ThreeMf {
     fun escapeXml(s: String): String = buildString { for (c in s) when (c) { '&' -> append("&amp;"); '<' -> append("&lt;"); '>' -> append("&gt;"); '"' -> append("&quot;"); '\'' -> append("&apos;"); else -> if (c < ' ') append(' ') else append(c) } }
 
     /**
-     * A plain 3MF of [objects]. [bedType] (the slicer's name, e.g. "Textured PEI Plate") goes into the plate's own settings,
+     * A plain 3MF of [objects]. [profiles]: each object's engine height profile (null or missing: uniform layers), in
+     * Bambu Studio's and OrcaSlicer's Metadata/layer_heights_profile.txt; the objects' own layer settings go along in
+     * Pandy's Metadata/pandy_layer_heights.json, which the engines ignore. [bedType] (the slicer's name, e.g. "Textured PEI Plate") goes into the plate's own settings,
      * the only place the slicers' command line takes it from: a bed type in the process settings is ignored.
      */
-    fun writePlain(objects:List<SceneObject>, bedType:String?=null):ByteArray {
+    fun writePlain(objects:List<SceneObject>, bedType:String?=null, profiles:List<List<Double>?> = emptyList()):ByteArray {
         val res=StringBuilder();val build=StringBuilder()
         for(i in objects.indices) {
             val obj=objects[i];val id=i+1;res.append("<object id=\"").append(id).append("\" name=\"").append(escapeXml(obj.name)).append("\" type=\"model\"><mesh><vertices>")
@@ -164,7 +169,7 @@ object ThreeMf {
         val model="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\"><resources>${res}</resources><build>${build}</build></model>"
         val types="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>"
         val rels="<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>"
-        return Zip.write(listOf("[Content_Types].xml" to types.encodeToByteArray(),"_rels/.rels" to rels.encodeToByteArray(),"3D/3dmodel.model" to model.encodeToByteArray())+listOfNotNull(bedType?.let{"Metadata/model_settings.config" to plateSettings(objects.size,it).encodeToByteArray()}))
+        return Zip.write(listOf("[Content_Types].xml" to types.encodeToByteArray(),"_rels/.rels" to rels.encodeToByteArray(),"3D/3dmodel.model" to model.encodeToByteArray())+listOfNotNull(bedType?.let{"Metadata/model_settings.config" to plateSettings(objects.size,it).encodeToByteArray()})+LayerFiles.write(objects, profiles))
     }
 
     private fun plateSettings(objectCount:Int, bedType:String):String {

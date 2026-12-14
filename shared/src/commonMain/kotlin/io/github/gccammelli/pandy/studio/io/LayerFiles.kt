@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) Giancarlo Cammelli
+package io.github.gccammelli.pandy.studio.io
+
+import io.github.gccammelli.pandy.studio.layers.Adaptive
+import io.github.gccammelli.pandy.studio.layers.HeightRange
+import io.github.gccammelli.pandy.studio.layers.LayerHeights
+import io.github.gccammelli.pandy.studio.layers.LayerPlanner
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * Layer heights in a 3MF. Objects are numbered from 1 in the order of the model's objects, as Bambu Studio and
+ * OrcaSlicer number them:
+ * * Metadata/layer_heights_profile.txt, the engines' height profile: one line per object, "object_id=1|z;h;z;h…";
+ * * Metadata/layer_config_ranges.xml, their height range modifiers (only the layer height is read);
+ * * Metadata/pandy_layer_heights.json, Pandy's own settings (adaptive, smoothing, ranges), which the engines ignore.
+ */
+object LayerFiles {
+    const val PROFILE = "Metadata/layer_heights_profile.txt"
+    const val RANGES = "Metadata/layer_config_ranges.xml"
+    const val PANDY = "Metadata/pandy_layer_heights.json"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun write(objects: List<SceneObject>, profiles: List<List<Double>?>): List<Pair<String, ByteArray>> {
+        val out = ArrayList<Pair<String, ByteArray>>()
+        val lines = profiles.mapIndexedNotNull { i, p -> p?.takeIf { i < objects.size }?.let { "object_id=${i + 1}|${LayerPlanner.format(it)}" } }
+        if (lines.isNotEmpty()) out += PROFILE to (lines.joinToString("\n") + "\n").encodeToByteArray()
+        val settings = objects.mapIndexedNotNull { i, o -> o.layers.takeUnless { it.isUniform }?.let { encode(i + 1, it) } }
+        if (settings.isNotEmpty()) out += PANDY to buildJsonObject { put("version", 1); put("objects", JsonArray(settings)) }.toString().encodeToByteArray()
+        return out
+    }
+
+    /** Each object's layer heights by its 3MF object id; [order] is the root model's object ids in document order. */
+    fun read(entries: Map<String, ByteArray>, order: List<String>): Map<String, LayerHeights> {
+        fun entry(name: String) = entries.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.decodeToString()
+        val byIndex = HashMap<Int, LayerHeights>()
+        entry(RANGES)?.let { xml -> ranges(xml).forEach { (i, r) -> byIndex[i] = LayerHeights(ranges = r) } }
+        entry(PROFILE)?.let { text ->
+            for (line in text.lineSequence()) {
+                val (key, values) = line.split('|').takeIf { it.size == 2 } ?: continue
+                val i = key.substringAfter("object_id=", "").trim().toIntOrNull()?.takeIf { it > 0 } ?: continue
+                val p = LayerPlanner.parse(values) ?: continue
+                if (p.size <= 4 || (2 until p.size step 2).any { p[it] < p[it - 2] } || (1 until p.size step 2).any { !(p[it] > 0 && p[it] < 10) }) continue
+                byIndex[i] = (byIndex[i] ?: LayerHeights.UNIFORM).copy(imported = p)
+            }
+        }
+        // Pandy's own settings describe how the profile was made: they replace what was read from the engines' files.
+        entry(PANDY)?.let { text ->
+            runCatching { json.parseToJsonElement(text).jsonObject["objects"]?.jsonArray }.getOrNull()?.forEach { e ->
+                val o = e as? JsonObject ?: return@forEach
+                val i = o["id"]?.jsonPrimitive?.intOrNull ?: return@forEach
+                decode(o)?.let { byIndex[i] = it }
+            }
+        }
+        return byIndex.mapNotNull { (i, l) -> order.getOrNull(i - 1)?.let { it to l } }.toMap()
+    }
+
+    private fun encode(id: Int, l: LayerHeights) = buildJsonObject {
+        put("id", id)
+        l.adaptive?.let { a -> put("adaptive", buildJsonObject { put("quality", a.quality); put("smoothing", a.smoothing); put("keep_min", a.keepMin) }) }
+        if (l.ranges.isNotEmpty()) put("ranges", JsonArray(l.ranges.map { r -> buildJsonObject { put("from", r.from); put("to", r.to); put("height", r.height) } }))
+        l.imported?.let { put("imported", JsonArray(it.map(::JsonPrimitive))) }
+    }
+
+    private fun decode(o: JsonObject): LayerHeights? = runCatching {
+        val a = o["adaptive"] as? JsonObject
+        LayerHeights(
+            adaptive = a?.let { Adaptive(it["quality"]?.jsonPrimitive?.doubleOrNull ?: 0.5, it["smoothing"]?.jsonPrimitive?.intOrNull ?: 0, it["keep_min"]?.jsonPrimitive?.booleanOrNull ?: false) },
+            ranges = (o["ranges"] as? JsonArray)?.map { r ->
+                val ro = r.jsonObject
+                HeightRange(ro.getValue("from").jsonPrimitive.doubleOrNull!!, ro.getValue("to").jsonPrimitive.doubleOrNull!!, ro.getValue("height").jsonPrimitive.doubleOrNull!!)
+            }.orEmpty(),
+            imported = (o["imported"] as? JsonArray)?.map { it.jsonPrimitive.doubleOrNull!! }?.takeIf { it.size >= 6 && it.size % 2 == 0 },
+        )
+    }.getOrNull()
+
+    /** The layer heights of layer_config_ranges.xml: object number to its ranges that set "layer_height". */
+    private fun ranges(xml: String): Map<Int, List<HeightRange>> {
+        val out = HashMap<Int, List<HeightRange>>()
+        Regex("""<object\s+id="(\d+)"\s*>(.*?)</object>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { obj ->
+            val id = obj.groupValues[1].toIntOrNull() ?: return@forEach
+            val list = Regex("""<range\s+min_z="([^"]+)"\s+max_z="([^"]+)"\s*>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
+                val h = Regex("""<option\s+opt_key="layer_height"\s*>\s*([^<\s]+)\s*</option>""").find(r.groupValues[3])?.groupValues?.get(1)?.toDoubleOrNull()
+                val lo = r.groupValues[1].toDoubleOrNull(); val hi = r.groupValues[2].toDoubleOrNull()
+                if (h == null || lo == null || hi == null || hi <= lo || h <= 0) null else HeightRange(lo, hi, h)
+            }.toList()
+            if (list.isNotEmpty()) out[id] = list
+        }
+        return out
+    }
+}

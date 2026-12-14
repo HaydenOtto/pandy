@@ -63,6 +63,8 @@ class PlateObject(val id: Long, name: String, val mesh: Mesh) {
     var scale by mutableStateOf(Vec3(1f, 1f, 1f))
     /** 0-based filament (AMS slot in the job) this object prints with. */
     var filament by mutableIntStateOf(0)
+    /** How this object's layer heights are made: uniform, adaptive, ranges or a profile from its file. */
+    var layers by mutableStateOf(io.github.gccammelli.pandy.studio.layers.LayerHeights.UNIFORM)
 
     private fun orientation() = Mat4.rotationZ(rotZ) * Mat4.rotationY(rotY) * Mat4.rotationX(rotX) * Mat4.scale(scale.x, scale.y, scale.z)
 
@@ -77,7 +79,7 @@ class PlateObject(val id: Long, name: String, val mesh: Mesh) {
     fun worldBounds(): Box = mesh.transformed(transform()).bounds()
 
     fun copy(newId: Long) = PlateObject(newId, name, mesh).also {
-        it.x = x; it.y = y; it.rotX = rotX; it.rotY = rotY; it.rotZ = rotZ; it.scale = scale; it.filament = filament
+        it.x = x; it.y = y; it.rotX = rotX; it.rotY = rotY; it.rotZ = rotZ; it.scale = scale; it.filament = filament; it.layers = layers
     }
 
     companion object {
@@ -86,7 +88,7 @@ class PlateObject(val id: Long, name: String, val mesh: Mesh) {
             val world = obj.mesh.transformed(obj.transform)
             val b = world.bounds()
             val centred = world.transformed(Mat4.translation(-b.center.x, -b.center.y, -b.min.z))
-            return PlateObject(id, obj.name, centred).also { it.x = b.center.x; it.y = b.center.y }
+            return PlateObject(id, obj.name, centred).also { it.x = b.center.x; it.y = b.center.y; it.layers = obj.layers }
         }
     }
 }
@@ -194,5 +196,5 @@ class Scene {
     }
 
     /** The plate being edited as the slicer gets it: every object with its final placement. */
-    fun sceneObjects(): List<SceneObject> = objects.map { SceneObject(it.name, it.mesh, it.transform()) }
+    fun sceneObjects(): List<SceneObject> = objects.map { SceneObject(it.name, it.mesh, it.transform(), it.layers) }
 }
