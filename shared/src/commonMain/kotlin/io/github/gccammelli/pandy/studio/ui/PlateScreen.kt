@@ -58,7 +58,7 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
             Segmented(listOf("Prepare", "Preview"), if (scene.mode == ViewMode.PREVIEW) 1 else 0, Modifier.align(Alignment.Center),
                 enabled = listOf(true, scene.preview != null)) { scene.mode = if (it == 1) ViewMode.PREVIEW else ViewMode.PREPARE; scene.touch() }
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
-                val canSlice = studio.canSlice && state !is SliceState.Running && scene.outside().isEmpty()
+                val canSlice = studio.canSlice && state !is SliceState.Running && scene.outside().isEmpty() && studio.sequenceProblems().isEmpty()
                 Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (canSlice) C.Accent else C.Track)
                     .clickable(enabled = canSlice) { studio.slice() }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     T("Slice", 15.sp, if (canSlice) C.OnAccent else C.Sub, FontWeight.Medium)
@@ -91,7 +91,10 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
                 }
             }
             val out = scene.outside()
+            val sequence = studio.sequenceProblems()
             if (out.isNotEmpty() && scene.mode == ViewMode.PREPARE) Banner("${out.size} object${if (out.size > 1) "s are" else " is"} outside the printable area", C.Red, Modifier.align(Alignment.TopCenter))
+            else if (sequence.isNotEmpty() && scene.mode == ViewMode.PREPARE) Banner("Printing one object after another: " + sequence.first() +
+                (if (sequence.size > 1) " (and ${sequence.size - 1} more)" else "") + " Arrange spaces them out and prints the tallest last.", C.Red, Modifier.align(Alignment.TopCenter))
             if (scene.mode == ViewMode.PREVIEW && scene.preview != null) LayerRail(studio, Modifier.align(Alignment.CenterEnd))
             PlateStrip(studio, Modifier.align(Alignment.BottomStart))
             StudioSession.notice?.let { Banner(it, C.Red, Modifier.align(Alignment.TopCenter)) { StudioSession.notice = null } }
@@ -191,7 +194,7 @@ private fun PlatePanel(studio: Studio, nav: StudioNav, onAdd: () -> Unit) {
         QuickSettings(studio, nav)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             ToolButton(Icons.Default.Add, "Add", C.Accent, onClick = onAdd)
-            ToolButton(Icons.Default.GridView, "Arrange", enabled = studio.scene.objects.isNotEmpty()) { studio.scene.arrange(); studio.invalidate() }
+            ToolButton(Icons.Default.GridView, "Arrange", enabled = studio.scene.objects.isNotEmpty()) { studio.arrange() }
             ToolButton(Icons.Default.Tune, "Settings") { nav.go(StudioScreen.Settings()) }
             ToolButton(Icons.Default.DeleteSweep, "Clear", C.Red, enabled = studio.scene.objects.isNotEmpty()) { studio.scene.objects.clear(); studio.scene.selected = null; studio.invalidate() }
         }

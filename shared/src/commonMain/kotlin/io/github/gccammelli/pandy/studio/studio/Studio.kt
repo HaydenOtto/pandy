@@ -228,13 +228,13 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
         val po = PlateObject.of(scene.newId(), SceneObject(name, mesh, Mat4.identity()))
         po.x = scene.bed.centerX; po.y = scene.bed.centerY
         scene.add(po)
-        if (scene.objects.size > 1) scene.arrange()
+        if (scene.objects.size > 1) arrangePlate()
         invalidate()
     }
 
     fun duplicate(id: Long) {
         val o = scene.objects.firstOrNull { it.id == id } ?: return
-        scene.add(o.copy(scene.newId())); scene.arrange(); invalidate()
+        scene.add(o.copy(scene.newId())); arrangePlate(); invalidate()
     }
 
     /**
@@ -266,7 +266,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
                 scene.add(po)
             }
         }
-        if (scene.objects.size > 1 && !name.lowercase().endsWith(".3mf")) scene.arrange()
+        if (scene.objects.size > 1 && !name.lowercase().endsWith(".3mf")) arrangePlate()
         invalidate()
     }
 
@@ -315,7 +315,11 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
     fun job(): SliceJob? {
         val p = printer ?: return null; val pr = process ?: return null
         if (filaments.isEmpty() || scene.objects.isEmpty()) return null
-        return SliceJob(ThreeMf.writePlain(scene.sceneObjects(), plate.slicerName), p.name, pr.name, filaments.map { it.first.name }, overrides.toMap(),
+        // By object, the X1's first-layer scan would run between objects, moving the head where nothing checks it. It
+        // goes in as a process setting (the engine takes it there; the printer's own profile must stay as it is),
+        // where the engine has it at all: if not, the sliced file's check refuses a scan between objects anyway.
+        val noScan = if (byObject && schema?.get("scan_first_layer") != null && "scan_first_layer" !in overrides) mapOf("scan_first_layer" to Setting.One("0")) else emptyMap()
+        return SliceJob(ThreeMf.writePlain(scene.sceneObjects(), plate.slicerName), p.name, pr.name, filaments.map { it.first.name }, overrides.toMap() + noScan,
             printerIncludes = library?.includes(p.name).orEmpty())
     }
 
@@ -327,10 +331,52 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             }
         }
 
+    /** Whether the plate prints one object after another (the process's print sequence, or the user's change to it). */
+    val byObject get() = value("print_sequence")?.first == "by object"
+
+    private var sequenceMemo: Pair<Any, List<String>>? = null
+
+    /**
+     * Why the plate can't be printed one object after another (empty when it prints by layer): the toolhead's room
+     * round each object, from the printer preset, and each object's height for its place in the print order.
+     */
+    fun sequenceProblems(fresh: Boolean = false): List<String> {
+        if (!byObject) return emptyList()
+        val p = printer ?: return emptyList()
+        val key = listOf(scene.version, scene.current, p.name, process?.name, overrides.toMap())
+        if (!fresh) sequenceMemo?.let { (k, v) -> if (k == key) return v }
+        val objects = scene.objects.toList()
+        val names = objects.map { it.name }.let { n -> n.mapIndexed { i, name -> if (n.count { it == name } > 1) "$name (${n.subList(0, i + 1).count { it == name }})" else name } }
+        val footprints = objects.mapIndexed { i, o -> o.footprint().let { (hull, h) -> io.github.gccammelli.pandy.studio.slicer.Footprint(names[i], hull, h) } }
+        fun setting(k: String) = value(k)?.first ?: p.string(k) ?: io.github.gccammelli.pandy.studio.slicer.SequentialPlate.ENGINE_DEFAULTS[k]
+        val c = io.github.gccammelli.pandy.studio.slicer.Clearance.of(p.string("printer_model")) { p.string(it) }
+        val skirt = io.github.gccammelli.pandy.studio.slicer.SequentialPlate.skirtReach(::setting)
+        val brim = io.github.gccammelli.pandy.studio.slicer.SequentialPlate.brimReach(::setting)
+        val out = io.github.gccammelli.pandy.studio.slicer.SequentialPlate.check(footprints, c, skirt, brim).map { it.message(names) }
+        sequenceMemo = key to out
+        return out
+    }
+
+    /** Arranges the plate; printing by object, far enough apart for the toolhead and in a safe print order. */
+    fun arrange() { arrangePlate(); invalidate() }
+
+    private fun arrangePlate() {
+        val p = printer
+        if (byObject && p != null) {
+            fun setting(k: String) = value(k)?.first ?: p.string(k) ?: io.github.gccammelli.pandy.studio.slicer.SequentialPlate.ENGINE_DEFAULTS[k]
+            val c = io.github.gccammelli.pandy.studio.slicer.Clearance.of(p.string("printer_model")) { p.string(it) }
+            val reach = c.radius + io.github.gccammelli.pandy.studio.slicer.SequentialPlate.skirtReach(::setting) +
+                io.github.gccammelli.pandy.studio.slicer.SequentialPlate.brimReach(::setting) + 1.0
+            scene.orderByHeight()
+            scene.arrange(reach.toFloat())
+        } else scene.arrange()
+    }
+
     /** Whether there is something to slice (cheap: does not build the job). */
     val canSlice get() = printer != null && process != null && filaments.isNotEmpty() && scene.objects.isNotEmpty()
 
     fun slice() {
+        sequenceProblems(fresh = true).firstOrNull()?.let { state = SliceState.Failed("Can't print one object after another: $it"); return }
         val job = job() ?: return
         sliceJob?.cancel()
         state = SliceState.Running("Preparing", null)

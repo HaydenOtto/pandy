@@ -55,6 +55,29 @@ slicer** again.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
   ([LAN Only and Developer Mode](setup.md)), as for every other print Pandy starts.
 
+## Printing one object after another
+
+**Print settings › Others › Print sequence › By object** prints each object to its full height before starting the
+next, instead of all of them layer by layer (the default). The toolhead then moves low beside objects that are already
+finished, so Studio checks the plate first, as Bambu Studio does, and refuses to slice a plate that would collide:
+
+* Objects must stand apart by the toolhead's reach for that printer, less 0.2 mm as in Bambu Studio (68 mm on an X1,
+  P1 or P1S, 72 mm on a P2S, 73 mm on an A1 or A1 mini, 96 mm on an H2D), more with a skirt round each object or a
+  brim. Objects all lower than the nozzle (about 4 mm) only need the nozzle's own room.
+* Objects print in the plate's order. Every object but the last must be lower than the toolhead (90 mm on an X1), and
+  lower than the gantry rod (34 mm on an X1) when an object printed after it is level with it front to back.
+* **Arrange** spaces the objects out by the toolhead's reach and puts them in order of height, the tallest last.
+* The X1's first-layer scan is turned off for these plates: it would run between objects, moving the head where
+  nothing checks it. A sliced project that still scans between objects is refused.
+
+Every sliced file is then checked again, without trusting the slicer; the preview names any problem and **Print**
+stays off: Pandy follows each move in the G-code and refuses the file if the nozzle, the toolhead, the gantry rod or a
+command the printer carries out on its own (a tool change, homing, a scan) would reach anything already printed. The
+same check runs for model prints from MakerWorld, Thingiverse and Printables sliced on the phone. Files that Pandy
+Slicer slices on a server go from the server to the printer and do not have this check yet; the engine's own by-object
+check still applies there. Bambu Studio's own check leaves brims out; Pandy's does not, so a plate Bambu Studio
+accepts with brims nearly touching the toolhead's reach can be refused here.
+
 ## MakerWorld, Thingiverse and Printables
 
 Models from the **Models** tab use the phone plugin by default on supported Android phones when it is installed.
