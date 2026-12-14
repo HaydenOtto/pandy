@@ -154,6 +154,26 @@ class StudioSequenceTest {
         assertTrue(s.scene.outside().isNotEmpty() || s.sequenceProblems(fresh = true).isEmpty())
     }
 
+    @Test fun arrangeKeepsTallObjectsOutOfTheRodsWay() {
+        // Two 60 mm cubes: in one row the rod would pass over the first while the second prints. Arrange puts the
+        // second in a row of its own, apart in Y.
+        val s = loaded()
+        s.set("print_sequence", Setting.One("by object")); s.set("skirt_loops", Setting.One("0")); s.set("brim_type", Setting.One("no_brim"))
+        s.addSample("a", Shapes.box(10f, 10f, 60f)); s.addSample("b", Shapes.box(10f, 10f, 60f)); s.addSample("c", Shapes.box(10f, 10f, 10f))
+        s.arrange()
+        assertEquals(emptyList(), s.scene.outside())
+        assertEquals(emptyList(), s.sequenceProblems(fresh = true))
+    }
+
+    @Test fun clearingThePlateClearsTheBanner() {
+        val s = loaded()
+        twoCubes(s, gap = 20f)
+        s.set("print_sequence", Setting.One("by object"))
+        assertTrue(s.sequenceProblems().isNotEmpty())
+        s.scene.objects.clear(); s.scene.touch(); s.invalidate()
+        assertEquals(emptyList(), s.sequenceProblems())
+    }
+
     @Test fun byLayerArrangeKeepsItsSpacing() {
         val s = loaded()
         s.addSample("a", Shapes.box(10f, 10f, 10f)); s.addSample("b", Shapes.box(10f, 10f, 10f))

@@ -368,7 +368,11 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             val reach = c.radius + io.github.gccammelli.pandy.studio.slicer.SequentialPlate.skirtReach(::setting) +
                 io.github.gccammelli.pandy.studio.slicer.SequentialPlate.brimReach(::setting) + 1.0
             scene.orderByHeight()
-            scene.arrange(reach.toFloat())
+            // In print order, lowest first, rows the reach apart (wider than the rod's): an object taller than the rod
+            // ends its row, so nothing printed after it is level with it under the rod.
+            val rod = c.heightToRod
+            val last = scene.objects.lastOrNull()
+            scene.arrange(reach.toFloat(), inOrder = true) { it !== last && it.worldBounds().size.z > rod }
         } else scene.arrange()
     }
 

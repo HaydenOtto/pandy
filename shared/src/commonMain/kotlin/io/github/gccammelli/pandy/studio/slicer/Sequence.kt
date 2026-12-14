@@ -64,7 +64,9 @@ data class Clearance(
             val base = KNOWN[printerModel?.trim()] ?: CAUTIOUS
             fun v(key: String) = values(key)?.split(',', ';')?.firstOrNull()?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
             val declared = Clearance(
-                v("extruder_clearance_max_radius") ?: base.radius, v("extruder_clearance_height_to_rod") ?: base.heightToRod,
+                // OrcaSlicer writes the reach as extruder_clearance_radius; Bambu Studio's of that name is a smaller,
+                // inner figure, so the wider of the two counts.
+                listOfNotNull(v("extruder_clearance_max_radius"), v("extruder_clearance_radius")).maxOrNull() ?: base.radius, v("extruder_clearance_height_to_rod") ?: base.heightToRod,
                 v("extruder_clearance_height_to_lid") ?: base.heightToLid, v("extruder_clearance_dist_to_rod") ?: base.distToRod,
                 v("nozzle_height") ?: base.nozzleHeight, v("printable_height") ?: base.printableHeight,
             )
@@ -136,7 +138,8 @@ object SequentialPlate {
             val y = Planar.yRange(o.hull)
             val under = (k + 1 until objects.size).firstOrNull { i ->
                 objects[i].hull.isNotEmpty() && Planar.yRange(objects[i].hull).let { yi ->
-                    min(y.endInclusive, yi.endInclusive) + rodReach - max(y.start, yi.start) > 0.0
+                    // The later object's brim and skirt reach out in Y too, and the nozzle draws them under the rod.
+                    min(y.endInclusive, yi.endInclusive) + rodReach + max(brim, 0.0) + max(skirt, 0.0) - max(y.start, yi.start) > 0.0
                 }
             }
             if (under != null && o.height > c.heightToRod)
@@ -170,7 +173,9 @@ object SequentialPlate {
      */
     fun skirtReach(values: (String) -> String?): Double {
         fun num(key: String) = values(key)?.split(',')?.firstOrNull()?.trim()?.toDoubleOrNull()
-        if (values("skirt_per_object")?.trim() != "1") return 0.0
+        // Bambu Studio: skirt_per_object; OrcaSlicer: skirt_type perobject (a combined skirt goes round them all, first).
+        val perObject = values("skirt_type")?.trim()?.let { it == "perobject" } ?: (values("skirt_per_object")?.trim() == "1")
+        if (!perObject) return 0.0
         val shield = values("draft_shield")?.trim().let { it != null && it != "disabled" && it != "0" }
         var loops = num("skirt_loops")?.toInt() ?: 0
         val hasSkirt = ((num("skirt_height") ?: 0.0) > 0 && loops > 0) || shield

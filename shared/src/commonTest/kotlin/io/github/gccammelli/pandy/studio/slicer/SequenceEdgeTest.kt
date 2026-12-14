@@ -49,7 +49,12 @@ class SequenceEdgeTest {
 
     @Test fun positionsAndHoming() {
         // G92 moves nothing but changes where the head is said to be.
-        assertTrue(problems(column + "G1 Z25\nG92 X0 Y0 Z0\nG1 X40 Y0 Z1\n").one().contains("the toolhead"))
+        // A coordinate reset with print on the plate is refused: the same descent written without G92 is too.
+        val reset = problems(column + "G1 Z25\nG92 Z100\nG1 Z76\n")
+        assertTrue(reset.any { "G92 moves the coordinates" in it }, "$reset")
+        assertTrue(problems(column + "G1 Z25\nG1 Z1\n").isNotEmpty())
+        // Before anything is printed (the start sequence), G92 is the printer maker's.
+        assertEquals(emptyList(), problems(Plates.HEADER + "G92 X0 Y0 Z0\n; CHANGE_LAYER\nG1 X100 Y100 Z0.2\nG1 X101 Y100 E1\n"))
         // Homing X or Y alone at a safe height is fine; afterwards that axis is unknown until named again.
         assertEquals(emptyList(), problems(column + "G1 Z25\nG28 X\nG1 Y200\nG1 X200 Z30\n"))
         assertEquals(emptyList(), problems(column + "G1 Z25\nG28 Y\nG1 X200 Y200 Z30\n"))
@@ -173,7 +178,7 @@ class SequenceEdgeTest {
             "G1 E10\nG1 X165 F15000\nG1 Y256\nG1 Z23 F3000\nM621 S1A\n"
         val second = "G1 X120 Y20\n; start printing object, unique label id: 2\nG1 Z0.2\nG1 X121 Y20 E1\n; stop printing object, unique label id: 2\n"
         assertEquals(emptyList(), problems(first + change + second))
-        assertTrue(problems(first + second.replace("G1 Z0.2\n", "G1 Z0.2\nT1\n")).one().contains("T1 may move the toolhead"))
+        assertTrue(problems(first + second.replace("G1 Z0.2\n", "G1 Z0.2\nT1\n")).first().contains("T1 may move the toolhead"))
     }
 
     @Test fun aLargeFileIsQuick() {
@@ -189,6 +194,55 @@ class SequenceEdgeTest {
         // 70 mm apart centre to centre is 50 mm between them, and they are level in Y: each later one is too close.
         assertEquals(SequenceGcode.MAX_PROBLEMS, p.size, "$p")
         assertTrue(took.inWholeSeconds < 10, "took $took for ${g.length / 1000} kB")
+    }
+
+    @Test fun blocksThePrinterMaySkip() {
+        // M622 J… … M623: the time-lapse block moves to the chute and back, or the printer skips it. Afterwards the
+        // head may be where the block left it or where it was, so coming down before X, Y and Z are named is refused.
+        val g = column + "G1 Z25\nG1 X200 Y200\nM622 J1\nG1 Z26\nG1 X65 Y245\nG1 Y265\nM623\n"
+        assertTrue(problems(g + "G1 Z1\n").one().contains("position is not known"))
+        assertEquals(emptyList(), problems(g + "G1 X200 Y200 Z25\nG1 Z1\n"))
+        // A block that moves nothing changes nothing; nor does one before the print.
+        assertEquals(emptyList(), problems(column + "G1 Z25\nG1 X200 Y200\nM622 J1\nM971 S11 C10 O0\nM623\nG1 Z1\n"))
+        // Nested blocks end together; a stray M623 does nothing.
+        assertTrue(problems(column + "G1 Z25\nG1 X200 Y200\nM622 J1\nM622 J0\nG1 X210\nM623\nM623\nM623\nG1 Z1\n").one().contains("position is not known"))
+    }
+
+    @Test fun lineNumbersAndChecksums() {
+        // "N12 G1 X60*34": the line number and checksum go, the move is followed.
+        val g = column + "N10 G1 Z25*11\nN11 G1 X60 Y20*90\nN12 G1 Z1*3\n"
+        assertTrue(problems(g).one().contains("the toolhead"))
+        assertEquals(emptyList(), problems(column + "N10 G1 Z25*11\nN11 G1 X200 Y200*90\nN12 G1 Z1*3\nN13\n"))
+    }
+
+    @Test fun commandsThatMoveTheHeadLoseItsPlace() {
+        // After a tool change the head's X and Y are not known: coming down before they are named is refused.
+        assertTrue(problems(column + "G1 Z25\nG1 X200 Y200\nT1\nG1 Z1\n").one().contains("position is not known"))
+        assertEquals(emptyList(), problems(column + "G1 Z25\nG1 X200 Y200\nT1\nG1 X200 Y200\nG1 Z1\n"))
+        // An arc in another plane, even below a purge line's height, is not followed.
+        assertTrue(problems(Plates.HEADER + "; CHANGE_LAYER\nG1 X50 Y50 Z0.2\nG1 X51 Y50 E1\nG18\nG2 X60 Z0.2 I5 K0\n").any { "XY plane" in it })
+    }
+
+    @Test fun orcasReachKeyCounts() {
+        // OrcaSlicer writes the reach as extruder_clearance_radius: a wider one than the table's is kept.
+        assertEquals(90.0, Clearance.of("Bambu Lab X1 Carbon", mapOf("extruder_clearance_radius" to "90")::get).radius)
+        assertEquals(68.0, Clearance.of("Bambu Lab X1 Carbon", mapOf("extruder_clearance_radius" to "57", "extruder_clearance_max_radius" to "68")::get).radius)
+        assertEquals(80.0, Clearance.of("Bambu Lab X1 Carbon", mapOf("extruder_clearance_radius" to "57", "extruder_clearance_max_radius" to "80")::get).radius)
+    }
+
+    @Test fun theLaterObjectsBrimIsUnderTheRodToo() {
+        // A 40 mm object, then a 10 mm one 34.1 mm behind it in Y: clear of the rod by the model, not with a 5 mm brim.
+        val tall = Plates.box("tall", 20.0, 20.0, 10.0, 10.0, 40.0); val later = Plates.box("later", 150.0, 64.1, 10.0, 10.0, 10.0)
+        assertEquals(emptyList(), SequentialPlate.check(listOf(tall, later), x1))
+        assertTrue(SequentialPlate.check(listOf(tall, later), x1, brim = 5.0).single().message(listOf("tall", "later")).contains("gantry rod"))
+        assertTrue(SequentialPlate.check(listOf(tall, later), x1, skirt = 5.0).any { it is SequenceProblem.TooTall })
+    }
+
+    @Test fun orcasSkirtType() {
+        val skirt = mapOf("skirt_loops" to "1", "skirt_height" to "1", "skirt_distance" to "2")
+        assertTrue(SequentialPlate.skirtReach((skirt + ("skirt_type" to "perobject"))::get) > 2)
+        assertEquals(0.0, SequentialPlate.skirtReach((skirt + ("skirt_type" to "combined") + ("skirt_per_object" to "1"))::get))
+        assertTrue(SequentialPlate.skirtReach((skirt + ("skirt_per_object" to "1"))::get) > 2)
     }
 
     @Test fun planarCorners() {

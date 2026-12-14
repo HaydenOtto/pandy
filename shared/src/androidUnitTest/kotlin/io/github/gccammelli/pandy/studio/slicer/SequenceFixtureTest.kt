@@ -43,6 +43,9 @@ class OrcaSequenceFixtureTest : SequenceFixtureTest("orca", rodReach = { it.radi
  * sliced passes (but for the plates Pandy is stricter on), the same plates with one unsafe change each do not, and
  * Pandy's plate check, with the engine's own rule for the rod, agrees with the engine on every plate it sliced or refused.
  */
+private val PRINTER_MODELS = mapOf("X1C" to "Bambu Lab X1 Carbon", "P1S" to "Bambu Lab P1S", "A1" to "Bambu Lab A1", "A1M" to "Bambu Lab A1 mini",
+    "P2S" to "Bambu Lab P2S", "H2D" to "Bambu Lab H2D")
+
 abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance) -> Double, stricter: Set<String>) {
     /**
      * PANDY_SEQUENCE_PLATES: a folder of plates made with `tools/sequence_fixtures.py --engine E ... --random`, used
@@ -59,10 +62,15 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
     private val byObject get() = accepted.filterValues { it.jsonObject["print_sequence"]!!.jsonPrimitive.content == "by object" }
 
     @Test fun everyPlateRanAsExpected() {
-        if (folder != null) return
+        if (folder != null) { assertTrue(manifest.isNotEmpty(), "no plates in $folder"); return }
         assertTrue(manifest.size >= 20, "fixtures: ${manifest.keys}")
         for ((name, e) in manifest) e.jsonObject["expected"]!!.jsonPrimitive.content.takeIf { it != "either" }?.let { assertEquals(it, e.jsonObject["result"]!!.jsonPrimitive.content, name) }
-        for (printer in listOf("X1C", "P1S", "A1", "A1M", "P2S", "H2D")) assertTrue("$printer-by-object" in byObject, printer)
+        for (printer in listOf("X1C", "P1S", "A1", "A1M", "P2S", "H2D")) {
+            assertTrue("$printer-by-object" in byObject, printer)
+            for (case in listOf("too-close", "too-tall", "edge-accepted", "edge-refused", "rod-exact", "rod-over", "rod-band"))
+                assertTrue("$printer-$case" in manifest, "$engine: $printer-$case")
+        }
+        for (name in stricter) assertTrue(name in manifest, "$engine: $name")
     }
 
     @Test fun everySlicedPlatePasses() {
@@ -73,11 +81,34 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
         }
     }
 
-    /** What the engine sliced and Pandy is stricter on is refused by the G-code check (or the plate check). */
+    /**
+     * Pandy's plate check as Studio runs it (the wider of both engines' rules for the rod) refuses every plate this
+     * engine refused; and the plates between the two engines' rod rules, whichever engine accepted them.
+     */
+    @Test fun thePlateCheckRefusesWhatEitherEngineRefuses() {
+        for ((name, e) in manifest) {
+            val o = e.jsonObject
+            if (o["print_sequence"]!!.jsonPrimitive.content != "by object") continue
+            val refusedHere = o["result"]!!.jsonPrimitive.content == "refused"
+            if (!refusedHere && !name.endsWith("-rod-band")) continue
+            val model = PRINTER_MODELS.getValue(o["printer"]!!.jsonPrimitive.content)
+            val c = Clearance.KNOWN.getValue(model)
+            val objects = footprints(o)
+            assertTrue(SequentialPlate.check(objects, c).isNotEmpty(), "$engine: $name passes Pandy's plate check")
+        }
+    }
+
+    private fun footprints(o: JsonObject) = o["objects"]!!.jsonArray.map { it.jsonObject }.map { b ->
+        val (sx, sy, h) = b["size"]!!.jsonArray.map { it.jsonPrimitive.double }
+        val (cx, cy) = b["centre"]!!.jsonArray.map { it.jsonPrimitive.double }
+        Footprint(b["name"]!!.jsonPrimitive.content, listOf(P2(cx - sx / 2, cy - sy / 2), P2(cx + sx / 2, cy - sy / 2), P2(cx + sx / 2, cy + sy / 2), P2(cx - sx / 2, cy + sy / 2)), h.toFloat().toDouble())
+    }
+
+    /** What the engine sliced and Pandy is stricter on is refused by the G-code check. */
     @Test fun platesPandyIsStricterOnAreRefused() {
         if (folder != null) return
         for (name in stricter) {
-            val e = manifest[name]?.jsonObject ?: continue
+            val e = manifest.getValue(name).jsonObject
             assertEquals("accepted", e["result"]!!.jsonPrimitive.content, name)
             assertTrue(SequenceGcode.problems(gcode(e["gcode"]!!.jsonPrimitive.content)).isNotEmpty(), name)
         }
@@ -92,7 +123,7 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
     @Test fun theFirstLayerScanBetweenObjectsIsRefused() {
         if (folder != null) return
         val p = SequenceGcode.problems(gcode(manifest.getValue("X1C-first-layer-scan").jsonObject["gcode"]!!.jsonPrimitive.content))
-        assertTrue(p.single().contains("first-layer scan"), "$p")
+        assertTrue(p.first().contains("first-layer scan"), "$p")
     }
 
     @Test fun theFileNamesItsPrinterAndSequence() {
@@ -116,9 +147,11 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
                 // Heights as a mesh holds them, in single precision, as Bambu Studio compares them.
                 Footprint(b["name"]!!.jsonPrimitive.content, listOf(P2(cx - sx / 2, cy - sy / 2), P2(cx + sx / 2, cy - sy / 2), P2(cx + sx / 2, cy + sy / 2), P2(cx - sx / 2, cy + sy / 2)), h.toFloat().toDouble())
             }
+            // The skirt as the engine sliced it: one round each object (Bambu Studio's skirt_per_object, Orca's
+            // skirt_type perobject; the plate asks Orca for it, whose profiles default to one round them all).
             val skirt = if (o["case"]!!.jsonPrimitive.content == "by-object-skirt")
-                SequentialPlate.skirtReach(mapOf("skirt_per_object" to "1", "skirt_loops" to "2", "skirt_distance" to "3", "skirt_height" to "1",
-                    "nozzle_diameter" to "0.4", "initial_layer_print_height" to "0.2", "initial_layer_line_width" to "0.5")::get) else 0.0
+                SequentialPlate.skirtReach(mapOf("skirt_per_object" to "1", "skirt_type" to "perobject", "skirt_loops" to "2",
+                    "skirt_distance" to "3", "skirt_height" to "1", "nozzle_diameter" to "0.4", "initial_layer_print_height" to "0.2", "initial_layer_line_width" to "0.5")::get) else 0.0
             val brim = if (o["case"]!!.jsonPrimitive.content.startsWith("brim")) SequentialPlate.brimReach(mapOf("brim_type" to "outer_only", "brim_width" to "5")::get) else 0.0
             val c = Clearance.KNOWN.getValue(model)
             val problems = SequentialPlate.check(objects, c, skirt, brim, rodReach(c))
@@ -155,7 +188,7 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
             // The tall object prints last, beside the short one: move it 30 mm closer.
             val firstOfLast = starts(l).first { l[it] == l[starts(l).last()] }
             for (i in firstOfLast until l.size) if (l[i].startsWith("G1 ") || l[i].startsWith("G0 ") || l[i].startsWith("G2 ") || l[i].startsWith("G3 "))
-                l[i] = l[i].replace(Regex("X(-?[0-9.]+)")) { m -> "X" + "%.3f".format(m.groupValues[1].toDouble() - 30.0) }
+                l[i] = l[i].replace(Regex("X(-?[0-9.]+)")) { m -> "X" + String.format(java.util.Locale.ROOT, "%.3f", m.groupValues[1].toDouble() - 30.0) }
             val p = SequenceGcode.problems(l.joinToString("\n"))
             assertTrue(p.any { "toolhead" in it }, "$name: $p")
         }
@@ -198,9 +231,10 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
         val files = root.walkTopDown().filter { it.isFile && (it.name.endsWith(".gcode") || it.name.endsWith(".gcode.3mf")) }.sortedBy { it.path }
         for (f in files) {
             if (checked >= limit) break
+            // A damaged archive fails the run: it must not drop out of the count unnoticed.
             val texts = if (f.name.endsWith(".3mf")) runCatching {
                 ZipFile(f).use { z -> z.entries().asSequence().filter { it.name.matches(Regex("Metadata/plate_\\d+\\.gcode")) }.map { z.getInputStream(it).readBytes().decodeToString() }.toList() }
-            }.getOrDefault(emptyList()) else listOf(f.readText())
+            }.getOrElse { e -> failures += "${f.path}: unreadable (${e.message})"; emptyList() } else listOf(f.readText())
             for (t in texts) {
                 // Sliced files only: the printers' own snippets (AMS load sequences and the like) are no prints.
                 if (!t.contains("; CONFIG_BLOCK_START") && !t.contains("; HEADER_BLOCK_START")) continue
@@ -214,5 +248,6 @@ abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance)
         println("corpus: $checked distinct files, $byObjectFiles by object, ${failures.size} refused")
         failures.take(40).forEach(::println)
         if (failures.isNotEmpty()) fail("${failures.size} of $checked files refused; first: ${failures.first()}")
+        assertTrue(checked > 0, "no sliced plates found in $root")
     }
 }

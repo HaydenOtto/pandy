@@ -17,6 +17,7 @@ refused by Bambu Studio's own by-object check, which the manifest records too.
 import gzip
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -138,7 +139,9 @@ def layouts(m):
 
 def run(appimage, root, key, case, seq, boxes, expect, workdir, manifest, extra_process=None, filaments=1, extra_machine=None):
     machine, process, filament = PRINTERS[key]
-    d = os.path.join(workdir, f"{key}-{case}"); os.makedirs(d, exist_ok=True)
+    # A fresh folder each time: a kept folder from an earlier run must not lend its result to this one.
+    d = os.path.join(workdir, f"{ENGINE}-{key}-{case}")
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     # The X1's first-layer scan runs between objects, where Pandy cannot check it: Studio turns it off by object.
     json.dump(flatten(root, "machine", machine, {"scan_first_layer": "0", **(extra_machine or {})}), open(os.path.join(d, "machine.json"), "w"))
     # No brims unless a case asks for one: Bambu Studio leaves brims out of its by-object check (Pandy does not).
@@ -156,7 +159,10 @@ def run(appimage, root, key, case, seq, boxes, expect, workdir, manifest, extra_
                        cwd=d, capture_output=True, text=True)
     open(os.path.join(d, "log.txt"), "w").write(p.stdout + p.stderr)
     result = json.load(open(os.path.join(d, "result.json"))) if os.path.exists(os.path.join(d, "result.json")) else {}
-    ok = result.get("return_code") == 0
+    ok = result.get("return_code") == 0 and os.path.exists(os.path.join(d, "out.gcode.3mf"))
+    # Only the engine's by-object verdict counts as a refusal; any other failure stops the run.
+    if not ok and "Object conflicts were detected" not in result.get("error_string", ""):
+        sys.exit(f"{key}-{case}: the slicer failed without a by-object verdict ({result.get('error_string') or p.returncode}); see {d}/log.txt")
     got = "accepted" if ok else "refused"
     name = f"{key}-{case}"
     entry = {"printer": key, "case": case, "print_sequence": seq, "expected": expect, "result": got,
@@ -205,16 +211,22 @@ def random_plates(appimage, root, out, count, seed):
 
 def main():
     global ENGINE, OUT
-    if len(sys.argv) > 2 and sys.argv[1] == "--engine":
-        ENGINE = sys.argv[2]
-        assert ENGINE in ("bambu", "orca"), ENGINE
+    if "--engine" in sys.argv:
+        at = sys.argv.index("--engine")
+        if at + 1 >= len(sys.argv) or sys.argv[at + 1] not in ("bambu", "orca"):
+            sys.exit("--engine takes bambu or orca")
+        ENGINE = sys.argv[at + 1]
         OUT = os.path.join(RESOURCES, f"sequence-{ENGINE}")
-        del sys.argv[1:3]
+        del sys.argv[at:at + 2]
     if len(sys.argv) > 3 and sys.argv[3] == "--random":
         # tools/sequence_fixtures.py APPRUN PROFILES --random OUT_DIR COUNT [SEED]
-        random_plates(sys.argv[1], sys.argv[2], sys.argv[4], int(sys.argv[5]), int(sys.argv[6]) if len(sys.argv) > 6 else 1)
+        count = int(sys.argv[5])
+        if count <= 0:
+            sys.exit("COUNT must be at least 1")
+        random_plates(os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[4], count, int(sys.argv[6]) if len(sys.argv) > 6 else 1)
         return
-    appimage, root = sys.argv[1], sys.argv[2]
+    # Absolute: the slicer runs from each job's own folder.
+    appimage, root = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     keep = os.environ.get("SEQUENCE_FIXTURES_WORK")  # keep the job folders there, to look at the slicer's log
     os.makedirs(OUT, exist_ok=True)
     manifest, good = {}, True
@@ -234,7 +246,7 @@ def main():
                     "accepted", work, manifest)
         good &= run(appimage, root, "X1C", "by-object-skirt", "by object",
                     [("k1", 10, 10, 8, 60, 60, 1), ("k2", 10, 10, 8, 60 + 10 + 68 + 9, 60, 1)], "accepted", work, manifest,
-                    extra_process={"skirt_loops": "2", "skirt_distance": "3"})
+                    extra_process={"skirt_loops": "2", "skirt_distance": "3", "skirt_type": "perobject"})
         # A brim: Bambu Studio lets objects with brims as close as those without; Pandy's checks count the brim.
         good &= run(appimage, root, "X1C", "brim-apart", "by object",
                     [("b1", 10, 10, 8, 60, 60, 1), ("b2", 10, 10, 8, 60 + 10 + 68 + 2 * 5 + 1, 60, 1)], "accepted", work, manifest,

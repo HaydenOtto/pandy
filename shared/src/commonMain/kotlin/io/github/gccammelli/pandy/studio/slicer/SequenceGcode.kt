@@ -54,7 +54,11 @@ object SequenceGcode {
     /** Problems reported, at most; a file with one is refused anyway. */
     const val MAX_PROBLEMS = 5
 
-    /** The nozzle's taper: (height above the tip, radius there, allowance), up to its full width. */
+    /**
+     * The nozzle's taper: (height above the tip, radius there, allowance), up to its full width. Outlines are the
+     * printed lines' centres; the full width, Bambu Studio's 4 mm, is already wider than a nozzle's cone, and both
+     * engines place objects lower than the nozzle 4 mm apart less 0.2.
+     */
     private val TAPER = listOf(Triple(LEVEL, 0.6, 0.05), Triple(0.25, 1.0, 0.05), Triple(0.5, 1.5, 0.1), Triple(1.0, 2.5, 0.25), Triple(1.75, Clearance.NOZZLE_RADIUS, NOZZLE_SLACK))
 
     /** Commands known to move nothing (settings, temperatures, fans, waits, the camera, labels, conditionals). */
@@ -62,7 +66,7 @@ object SequenceGcode {
         "G4", "G21", "G29.1", "G29.2", "G90", "G91", "G392",
         "M17", "M18", "M73", "M73.2", "M82", "M83", "M84", "M104", "M105", "M106", "M107", "M109", "M140", "M141", "M142",
         "M190", "M191", "M201", "M201.2", "M203", "M204", "M205", "M220", "M221", "M400", "M412", "M500", "M620", "M620.11",
-        "M621", "M622", "M622.1", "M623", "M624", "M625", "M628", "M629", "M900", "M960", "M971", "M975", "M981", "M991",
+        "M621", "M622.1", "M624", "M625", "M628", "M629", "M900", "M960", "M971", "M975", "M981", "M991",
         "M993", "M1002", "M1003", "M1004", "M1006", "M1007", "M211",
     )
     /** Commands that drive the nozzle down onto the bed. */
@@ -202,6 +206,12 @@ object SequenceGcode {
         private val args = HashMap<Char, Double>()
         /** The plane arcs turn in: G17 (XY) is the only one Bambu printers use. */
         var xyPlane = true
+        /**
+         * Inside M622 J… … M623: a block the printer runs or skips as it decides at print time (the time-lapse's move
+         * to the chute, calibrations). Moves in it may not happen, so afterwards where the head is is not known: in
+         * X and Y if the block moved it there, and in Z at the lower of before and after if it moved in Z.
+         */
+        var depth = 0; var blockXY = false; var blockZ = false; var preZ = 0.0
 
         fun line(t: CharSequence, from: Int, to: Int) {
             var semi = to
@@ -212,6 +222,13 @@ object SequenceGcode {
             if (i >= semi) return
             word.setLength(0)
             while (i < semi && !t[i].isWhitespace()) { word.append(t[i]); i++ }
+            // A line number ("N120 G1 X5*71") goes, with its checksum: the command follows it.
+            if (word.length > 1 && word[0].uppercaseChar() == 'N' && word.substring(1).all { it.isDigit() }) {
+                while (i < semi && t[i].isWhitespace()) i++
+                word.setLength(0)
+                while (i < semi && !t[i].isWhitespace()) { word.append(t[i]); i++ }
+                if (word.isEmpty()) return
+            }
             val cmd = canonical(word.toString().uppercase())
             args.clear()
             while (i < semi) {
@@ -220,7 +237,7 @@ object SequenceGcode {
                 val letter = t[i].uppercaseChar(); i++
                 val s0 = i
                 while (i < semi && !t[i].isWhitespace()) i++
-                if (letter.isLetter()) t.subSequence(s0, i).toString().toDoubleOrNull()?.let { args[letter] = it } ?: run { if (s0 == i) args[letter] = Double.NaN }
+                if (letter.isLetter()) t.subSequence(s0, i).toString().substringBefore('*').toDoubleOrNull()?.let { args[letter] = it } ?: run { if (s0 == i) args[letter] = Double.NaN }
             }
             command(cmd, args)
         }
@@ -244,9 +261,10 @@ object SequenceGcode {
         fun command(cmd: String, a: Map<Char, Double>) {
             when {
                 cmd == "G0" || cmd == "G1" -> move(a, arc = 0)
-                cmd == "G2" || cmd == "G3" -> {
-                    if (!xyPlane && printing && top > PURGE_HEIGHT) report("plane", "", "$cmd turns an arc outside the XY plane, which Pandy does not follow.")
-                    move(a, arc = if (cmd == "G2") -1 else 1)
+                cmd == "G2" || cmd == "G3" -> if (xyPlane) move(a, arc = if (cmd == "G2") -1 else 1) else {
+                    // An arc in XZ or YZ: not followed. Refused once something is printed; its path is not known.
+                    if (printing && top > LEVEL) report("plane", "", "$cmd turns an arc outside the XY plane, which Pandy does not follow.")
+                    anywhere(cmd); kx = false; ky = false; kz = false
                 }
                 cmd == "G17" -> xyPlane = true
                 cmd == "G18" || cmd == "G19" -> xyPlane = false
@@ -255,8 +273,18 @@ object SequenceGcode {
                 cmd == "G91" -> absolute = false
                 cmd == "M82" -> eAbsolute = true
                 cmd == "M83" -> eAbsolute = false
-                // G92 says where the head is, without moving it.
-                cmd == "G92" -> { a['E']?.let { e = it }; a['X']?.let { x = it; kx = true }; a['Y']?.let { y = it; ky = true }; a['Z']?.let { z = it; kz = true } }
+                // G92 says where the head is, without moving it; once something is printed, the printed material stays
+                // where it was in the old coordinates, which Pandy does not follow.
+                cmd == "G92" -> {
+                    if ((a.containsKey('X') || a.containsKey('Y') || a.containsKey('Z')) && printing && top > PURGE_HEIGHT)
+                        report("g92", "", "G92 moves the coordinates after ${mm(top)} of print is on it; Pandy cannot follow the print there.")
+                    a['E']?.let { e = it }; a['X']?.let { x = it; kx = true }; a['Y']?.let { y = it; ky = true }; a['Z']?.let { z = it; kz = true }
+                }
+                cmd == "M622" -> { if (depth++ == 0) { blockXY = false; blockZ = false; preZ = z } }
+                cmd == "M623" -> if (depth > 0 && --depth == 0) {
+                    if (blockXY) { kx = false; ky = false }
+                    if (blockZ) { z = min(z, preZ); kz = false }
+                }
                 // Homing X or Y alone moves the head at its height, as a tool change does; homing Z lowers it to the bed.
                 cmd == "G28" && (a.containsKey('X') || a.containsKey('Y')) && !a.containsKey('Z') -> {
                     anywhere(cmd); if (a.containsKey('X')) kx = false; if (a.containsKey('Y')) ky = false
@@ -265,9 +293,11 @@ object SequenceGcode {
                     if (printing && top > PURGE_HEIGHT) report("bed", "", "${cmd} drives the nozzle down to the bed after ${mm(top)} of print is on it.")
                     kx = false; ky = false; kz = false
                 }
-                cmd.startsWith("T") && cmd.length > 1 && cmd.drop(1).all { it.isDigit() } -> anywhere(cmd)
-                cmd == "M620.1" -> if (a.containsKey('X') || a.containsKey('Y')) anywhere(cmd)
-                cmd == "M976" -> anywhere(cmd)
+                // A tool change, the AMS's travel points and the first-layer scan move the head themselves: afterwards
+                // it is not known in X and Y until a move names them.
+                cmd.startsWith("T") && cmd.length > 1 && cmd.drop(1).all { it.isDigit() } -> { anywhere(cmd); kx = false; ky = false }
+                cmd == "M620.1" -> if (a.containsKey('X') || a.containsKey('Y')) { anywhere(cmd); kx = false; ky = false }
+                cmd == "M976" -> { anywhere(cmd); kx = false; ky = false }
                 cmd in STAY -> {}
                 // Unknown: it may move, and afterwards where the head is is not known either.
                 else -> { anywhere(cmd); kx = false; ky = false; kz = false }
@@ -298,6 +328,7 @@ object SequenceGcode {
             val path: List<P2> = if (arc != 0 && (a.containsKey('I') || a.containsKey('J'))) arcPoints(nx, ny, a['I'] ?: 0.0, a['J'] ?: 0.0, arc, (a['P'] ?: 0.0).toInt())
                 else if (arc != 0 && a.containsKey('R')) radiusArc(nx, ny, a['R'] ?: Double.NaN, arc)
                 else listOf(P2(x, y), P2(nx, ny))
+            if (depth > 0) { if (nx != x || ny != y) blockXY = true; if (nz != z) blockZ = true }
             val known = kx && ky && kz
             if (!known) {
                 // Where the head is not known, the move's path is not either: it may cross the plate anywhere, so
@@ -371,7 +402,7 @@ object SequenceGcode {
                 if (b.maxTop <= zLow + LEVEL || !counts(b)) continue
                 // Far from everything here, out of the rod's reach and below the toolhead's top: nothing to check.
                 val gx = max(0.0, max(b.minX - px1, px0 - b.maxX)); val gy = max(0.0, max(b.minY - py1, py0 - b.maxY))
-                if (sqrt(gx * gx + gy * gy) >= c.radius && (b.maxTop <= zLow + c.heightToRod || gy >= c.distToRod) && b.maxTop <= zLow + c.heightToLid) continue
+                if (sqrt(gx * gx + gy * gy) >= c.radius && (b.maxTop <= zLow + c.heightToRod || gy >= SequentialPlate.rodReach(c)) && b.maxTop <= zLow + c.heightToLid) continue
                 for ((h, r, allow) in TAPER) {
                     val hull = b.above(zLow + h); if (hull.isEmpty()) break
                     val d = distance(path, hull)
@@ -384,7 +415,7 @@ object SequenceGcode {
                 b.above(zLow + c.heightToRod).takeIf { it.isNotEmpty() }?.let { hull ->
                     val ys = Planar.yRange(hull)
                     val gap = max(ys.start - py1, py0 - ys.endInclusive)
-                    if (gap < c.distToRod - SLACK) report("rod", b.label, "the gantry rod, ${mm(c.heightToRod)} above the nozzle at Z ${mm(zLow)}, passes over ${name(b.label)}, which is ${mm(b.maxTop)} tall.")
+                    if (gap < SequentialPlate.rodReach(c) - SLACK) report("rod", b.label, "the gantry rod, ${mm(c.heightToRod)} above the nozzle at Z ${mm(zLow)}, passes over ${name(b.label)}, which is ${mm(b.maxTop)} tall.")
                 }
                 if (b.above(zLow + c.heightToLid).isNotEmpty())
                     report("lid", b.label, "the toolhead, ${mm(c.heightToLid)} tall above the nozzle at Z ${mm(zLow)}, is lower than ${name(b.label)}, which is ${mm(b.maxTop)} tall.")

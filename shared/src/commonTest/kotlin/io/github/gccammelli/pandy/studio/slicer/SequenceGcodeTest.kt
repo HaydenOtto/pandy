@@ -108,7 +108,9 @@ class SequenceGcodeTest {
         val arc = "G1 Z25\nG1 X100 Y20\nG1 Z1\nG3 X100 Y20 I-40 J0\n"
         assertTrue(problems(start + column + arc).any { "toolhead" in it })
         // G92 sets the position without moving: no move, no problem.
-        assertEquals(emptyList(), problems(start + column + "G1 Z25\nG92 Z0\nM104 S0\n"))
+        // G92 moving the coordinates once something is printed: Pandy cannot follow the print, so it is refused.
+        assertTrue(problems(start + column + "G1 Z25\nG92 Z0\nM104 S0\n").single().contains("G92 moves the coordinates"))
+        assertEquals(emptyList(), problems(start + column + "G1 Z25\nG92 E0\nM104 S0\n"))
         // Extruding in absolute E counts only when E grows; the column's material is there either way.
         assertTrue(problems(start + "M82\nG92 E0\n" + (1..100).joinToString("") { "G1 Z${it * 0.2}\nG1 X20.5 Y20 E${it * 2}\nG1 X20 Y20 E${it * 2 + 1}\n" } +
             "G1 E0\n; stop printing object, unique label id: 1\n" + down).any { "toolhead" in it })

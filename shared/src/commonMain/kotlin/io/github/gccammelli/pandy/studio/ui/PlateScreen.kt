@@ -196,7 +196,7 @@ private fun PlatePanel(studio: Studio, nav: StudioNav, onAdd: () -> Unit) {
             ToolButton(Icons.Default.Add, "Add", C.Accent, onClick = onAdd)
             ToolButton(Icons.Default.GridView, "Arrange", enabled = studio.scene.objects.isNotEmpty()) { studio.arrange() }
             ToolButton(Icons.Default.Tune, "Settings") { nav.go(StudioScreen.Settings()) }
-            ToolButton(Icons.Default.DeleteSweep, "Clear", C.Red, enabled = studio.scene.objects.isNotEmpty()) { studio.scene.objects.clear(); studio.scene.selected = null; studio.invalidate() }
+            ToolButton(Icons.Default.DeleteSweep, "Clear", C.Red, enabled = studio.scene.objects.isNotEmpty()) { studio.scene.objects.clear(); studio.scene.selected = null; studio.scene.touch(); studio.invalidate() }
         }
     }
     if (confirmDelete) Sheet({ confirmDelete = false }, "Delete plate ${scene.current + 1}?", confirm = "Delete", onConfirm = {

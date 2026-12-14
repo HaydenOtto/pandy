@@ -191,14 +191,18 @@ class Scene {
      * Lays objects out in rows from the bed's front-left corner, [gap] mm apart (8 by default), largest first (a simple
      * arrange), then centres the layout on the bed.
      */
-    fun arrange(gap: Float = 8f) {
+    fun arrange(gap: Float = 8f, inOrder: Boolean = false, rowEndsAfter: (PlateObject) -> Boolean = { false }) {
         val margin = minOf(gap, 8f)
         var cx = bed.originX + margin; var cy = bed.originY + margin; var row = 0f
-        for (o in objects.sortedByDescending { it.localBounds().size.let { s -> s.x * s.y } }) {
+        // Largest first; or in the plate's order, with a new row after each object [rowEndsAfter] picks.
+        val placing = if (inOrder) objects.toList() else objects.sortedByDescending { it.localBounds().size.let { s -> s.x * s.y } }
+        var breakNext = false
+        for (o in placing) {
             val s = o.localBounds().size
-            if (cx + s.x > bed.originX + bed.width - margin && cx > bed.originX + margin) { cx = bed.originX + margin; cy += row + gap; row = 0f }
+            if ((breakNext || cx + s.x > bed.originX + bed.width - margin) && cx > bed.originX + margin) { cx = bed.originX + margin; cy += row + gap; row = 0f }
             o.x = cx + s.x / 2; o.y = cy + s.y / 2
             cx += s.x + gap; row = maxOf(row, s.y)
+            breakNext = rowEndsAfter(o)
         }
         // Centre the whole layout on the bed.
         val all = objects.map { it.worldBounds() }.reduceOrNull { a, b -> a.union(b) } ?: return
