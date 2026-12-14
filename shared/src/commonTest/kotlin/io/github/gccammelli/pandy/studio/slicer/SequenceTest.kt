@@ -211,6 +211,15 @@ class SequentialPlateTest {
         assertEquals(5.1, SequentialPlate.brimReach(mapOf("brim_type" to "auto_brim", "brim_width" to "5", "brim_object_gap" to "0.1")::get))
     }
 
+    @Test fun skirtAndBrimOddValues() {
+        assertEquals(0.0, SequentialPlate.brimReach(mapOf("brim_type" to "outer_only", "brim_width" to "inf")::get))
+        val skirt = mapOf("skirt_per_object" to "1", "skirt_loops" to "1")
+        assertEquals(0.0, SequentialPlate.skirtReach(skirt::get)) // no skirt_height
+        assertEquals(0.0, SequentialPlate.skirtReach((skirt + ("skirt_height" to "1") + ("skirt_loops" to "-2") + ("draft_shield" to "enabled"))::get))
+        assertTrue(SequentialPlate.skirtReach((skirt + ("skirt_height" to "1") + ("initial_layer_line_width" to "0") + ("line_width" to "-1"))::get) > 0)
+        assertEquals(68.0, Clearance.of("Bambu Lab X1 Carbon", mapOf("extruder_clearance_max_radius" to ";")::get).radius)
+    }
+
     @Test fun clearanceIsNeverLessSafeThanTheTable() {
         val values = mapOf("extruder_clearance_max_radius" to "10", "extruder_clearance_height_to_rod" to "300", "extruder_clearance_height_to_lid" to "300",
             "extruder_clearance_dist_to_rod" to "1", "nozzle_height" to "40", "printable_height" to "999")

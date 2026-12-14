@@ -77,7 +77,10 @@ object SequenceGcode {
         private val compacted = HashMap<Long, Int>()
         var maxTop = Double.NEGATIVE_INFINITY; private set
         /** Bounds of everything here, for a quick test of moves far away. */
-        var minX = Double.POSITIVE_INFINITY; var maxX = Double.NEGATIVE_INFINITY; var minY = Double.POSITIVE_INFINITY; var maxY = Double.NEGATIVE_INFINITY
+        var minX = Double.POSITIVE_INFINITY; private set
+        var maxX = Double.NEGATIVE_INFINITY; private set
+        var minY = Double.POSITIVE_INFINITY; private set
+        var maxY = Double.NEGATIVE_INFINITY; private set
         private var tops = DoubleArray(0)
         private var suffix: Array<List<P2>> = emptyArray()
         private var dirty = false
@@ -159,26 +162,26 @@ object SequenceGcode {
     fun problems(gcode: CharSequence, settings: Settings = settings(gcode)): List<String> {
         val w = Walker(settings)
         val out = w.run(gcode)
-        return if (w.started) out else Walker(settings).also { it.printing = true }.run(gcode)
+        return if (w.started) out else Walker(settings, fromTheTop = true).run(gcode)
     }
 
-    private class Walker(val s: Settings) {
-        val c = s.clearance
-        val buckets = LinkedHashMap<String, Bucket>()
-        val order = ArrayList<String>()
-        var top = Double.NEGATIVE_INFINITY
-        val out = ArrayList<String>()
-        val seen = HashSet<String>()
-        var x = 0.0; var y = 0.0; var z = 0.0; var e = 0.0
+    private class Walker(private val s: Settings, fromTheTop: Boolean = false) {
+        private val c = s.clearance
+        private val buckets = LinkedHashMap<String, Bucket>()
+        private val order = ArrayList<String>()
+        private var top = Double.NEGATIVE_INFINITY
+        private val out = ArrayList<String>()
+        private val seen = HashSet<String>()
+        private var x = 0.0; private var y = 0.0; private var z = 0.0; private var e = 0.0
         /** Whether each axis's position is known: not at the start, nor after homing, until a move names it. */
-        var kx = false; var ky = false; var kz = false
-        var absolute = true; var eAbsolute = true
-        var label = ""
-        /** Whether the print proper has begun: the start sequence is over. */
-        var printing = false
+        private var kx = false; private var ky = false; private var kz = false
+        private var absolute = true; private var eAbsolute = true
+        private var label = ""
+        /** Whether the print proper has begun: the start sequence is over (or the file has no markers of it). */
+        private var printing = fromTheTop
         /** Whether a marker of the print's start was seen. */
-        var started = false
-        var lineNo = 0
+        var started = false; private set
+        private var lineNo = 0
 
         fun bucket(l: String) = buckets.getOrPut(l) { if (l != START) order.add(l); Bucket(l) }
 
@@ -205,13 +208,13 @@ object SequenceGcode {
         private val word = StringBuilder()
         private val args = HashMap<Char, Double>()
         /** The plane arcs turn in: G17 (XY) is the only one Bambu printers use. */
-        var xyPlane = true
+        private var xyPlane = true
         /**
          * Inside M622 J… … M623: a block the printer runs or skips as it decides at print time (the time-lapse's move
          * to the chute, calibrations). Moves in it may not happen, so afterwards where the head is is not known: in
          * X and Y if the block moved it there, and in Z at the lower of before and after if it moved in Z.
          */
-        var depth = 0; var blockXY = false; var blockZ = false; var preZ = 0.0
+        private var depth = 0; private var blockXY = false; private var blockZ = false; private var preZ = 0.0
 
         fun line(t: CharSequence, from: Int, to: Int) {
             var semi = to

@@ -245,6 +245,50 @@ class SequenceEdgeTest {
         assertTrue(SequentialPlate.skirtReach((skirt + ("skirt_per_object" to "1"))::get) > 2)
     }
 
+    @Test fun oddWords() {
+        val high = column + "G1 Z21\nG1 X200 Y200\n"
+        // No trailing newline; bare letters; words that only look like line numbers or tool changes.
+        assertEquals(emptyList(), problems(high + "G1 Z22"))
+        assertEquals(emptyList(), problems(high + "G1 X\nG1 E\nG1 Z22 E\n"))
+        assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nG1 Z10\nN\n").one().contains("N may move"))
+        assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nG1 Z10\nNOPE\n").one().contains("NOPE may move"))
+        assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nG1 Z10\nTX\n").one().contains("TX may move"))
+        assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nG1 Z10\nG00.5\n").one().contains("G0.5 may move"))
+        // G92 naming Y alone, once printed; G19 arcs; an XZ arc before anything is printed above the nozzle.
+        assertTrue(problems(high + "G92 Y0\n").one().contains("G92"))
+        assertTrue(problems(high + "G19\nG2 Y10 Z5 J5 K0\n").any { "XY plane" in it })
+        assertEquals(emptyList(), problems(Plates.HEADER + "; CHANGE_LAYER\nG18\nG2 X60 Z5 I5 K0\nG17\nG1 X10 Y10 Z5\n"))
+    }
+
+    @Test fun arcsGivenOddly() {
+        val high = column + "G1 Z21\nG1 X200 Y200\n"
+        // J alone, R bare, R zero, a radius arc to where it starts: the last three may go anywhere.
+        assertEquals(emptyList(), problems(high + "G2 X200 Y210 J5\n"))
+        for (arc in listOf("G2 X210 Y200 R", "G2 X210 Y200 R0", "G3 X200 Y200 R5"))
+            assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nG1 Z10\n$arc\n").any { "may move" in it }, arc)
+        // An arc extrusion crossing the plate's edge keeps only what is on the plate.
+        assertEquals(emptyList(), problems(Plates.HEADER + "; CHANGE_LAYER\nG1 X250 Y128 Z0.2\nG2 X250 Y128 I10 J0 E2\n"))
+    }
+
+    @Test fun extrusionsCrossingEachEdge() {
+        // Walls running off each side of the plate: the part on it counts (the toolhead coming down 40 mm inside is
+        // refused), the part beyond does not (coming down 40 mm beyond its edge... is off the plate, so 30 mm in).
+        for ((line, probe) in listOf(
+            "G1 X240 Y128 Z0.2|G1 X270 Y128" to "X215 Y128", "G1 X20 Y128 Z0.2|G1 X-20 Y128" to "X45 Y128",
+            "G1 X128 Y240 Z0.2|G1 X128 Y270" to "X128 Y215", "G1 X128 Y20 Z0.2|G1 X128 Y-20" to "X128 Y45")) {
+            val (start, end) = line.split('|')
+            val wall = (1..50).joinToString("") { "G1 Z${(it * 0.2 + 0.2).toString().take(4)}\n${start.substringBefore(" Z")}\n$end E1\n" }
+            val g = Plates.HEADER + "; CHANGE_LAYER\n$start\n$end E1\n" + wall + "G1 Z15\nG1 $probe\nG1 Z0.2\n"
+            assertTrue(problems(g).isNotEmpty(), line)
+        }
+    }
+
+    @Test fun lowPurgeLinesAndCommands() {
+        // A purge line 0.3 mm tall in the start sequence: a tool change at the first layer's height does not count it.
+        val g = Plates.HEADER.replace("G1 Z2\n", "G1 X100 Y5 Z0.3\nG1 X150 Y5 E5\n") + "; CHANGE_LAYER\nG1 X100 Y100 Z0.2\nT1\nM9999\nG1 X100 Y100 Z0.2\nG1 X101 Y100 E1\n"
+        assertEquals(emptyList(), problems(g))
+    }
+
     @Test fun planarCorners() {
         val sq = listOf(P2(0.0, 0.0), P2(10.0, 0.0), P2(10.0, 10.0), P2(0.0, 10.0))
         // Collinear touching cases of every end.

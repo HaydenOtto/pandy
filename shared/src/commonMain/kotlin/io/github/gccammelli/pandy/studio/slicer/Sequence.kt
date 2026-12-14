@@ -83,13 +83,13 @@ sealed class SequenceProblem(val objects: List<Int>) {
     abstract fun message(names: List<String>): String
 
     /** Two objects are closer than the toolhead needs. */
-    class TooClose(val a: Int, val b: Int, val distance: Double, val needed: Double) : SequenceProblem(listOf(a, b)) {
+    class TooClose(val a: Int, val b: Int, private val distance: Double, val needed: Double) : SequenceProblem(listOf(a, b)) {
         override fun message(names: List<String>) =
             "${names[a]} and ${names[b]} are ${mm(distance)} apart; printing one after the other needs ${mm(needed)}, or the toolhead hits the first."
     }
 
     /** An object printed before another is taller than the gantry or the toolhead allows. */
-    class TooTall(val index: Int, val height: Double, val limit: Double, val reason: String) : SequenceProblem(listOf(index)) {
+    class TooTall(val index: Int, private val height: Double, val limit: Double, private val reason: String) : SequenceProblem(listOf(index)) {
         override fun message(names: List<String>) = "${names[index]} is ${mm(height)} tall; $reason allows ${mm(limit)}."
     }
 
