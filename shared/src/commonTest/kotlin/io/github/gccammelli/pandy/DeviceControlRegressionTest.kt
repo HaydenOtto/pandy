@@ -141,6 +141,12 @@ class DeviceControlRegressionTest {
         assertEquals(listOf(AmsSlotArt.Loaded(0xFFFF0000), AmsSlotArt.Empty, AmsSlotArt.Unknown, AmsSlotArt.Unknown), p.amsSlotArt())
     }
 
+    @Test fun anUnprofiledSpoolIsUnknownNotItsReportedColour() {
+        // The integration reports a spool that is present but not set up as type "?".
+        val slots = amsPrinter(1 to """{"type":"?","color":"#FF00FFFF"}""").amsSlotArt()
+        assertEquals(AmsSlotArt.Unknown, slots[0])
+    }
+
     @Test fun aWhiteSpoolIsLoadedWhiteNotThePlaceholder() {
         val slots = amsPrinter(1 to """{"type":"PLA","color":"#FFFFFFFF"}""", 2 to """{"type":"PETG","color":"#000000FF"}""").amsSlotArt()
         assertEquals(AmsSlotArt.Loaded(0xFFFFFFFF), slots[0])

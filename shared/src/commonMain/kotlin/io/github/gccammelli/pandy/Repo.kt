@@ -350,8 +350,13 @@ object Repo {
                         applyEntityEvent(states, ev)
                         val snapshot = states.toMap()
                         val before = state.value.printers
-                        val now = infos.map { i -> Printer(i.copy(customName = printerName(i.serial)), snapshot) }
-                        state.update { it.copy(printers = now, live = true, error = null) }
+                        // The Pandy name is read inside the update, so a rename racing this event can't be overwritten
+                        // by the name read before it (a rename changes the state, so this update retries and rereads it).
+                        var now: List<Printer> = emptyList()
+                        state.update {
+                            now = infos.map { i -> Printer(i.copy(customName = printerName(i.serial)), snapshot) }
+                            it.copy(printers = now, live = true, error = null)
+                        }
                         alert(before, now)
                         wait = 1_000L
                     }

@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -439,10 +440,15 @@ fun PrinterSettingsScreen(p: Printer) {
 /** Names the printer in Pandy: the header, the printer list and the status notification use it. */
 @Composable
 private fun RenameSheet(p: Printer, close: () -> Unit) {
-    var text by remember { mutableStateOf(Repo.printerName(p.serial) ?: p.name) }
+    // The draft belongs to the printer the sheet was opened for, with the name it showed then.
+    val serial = remember { p.serial }
+    val opened = remember { Repo.printerName(p.serial) ?: p.name }
+    val hadCustom = remember { Repo.printerName(p.serial) != null }
+    var text by remember { mutableStateOf(opened) }
+    if (p.serial != serial) { LaunchedEffect(Unit) { close() }; return }
     Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = {
-        // Saving the printer's own name untouched keeps following it, rather than pinning today's name.
-        if (Repo.printerName(p.serial) != null || text.trim() != p.name) Repo.renamePrinter(p.serial, text)
+        // Saving the printer's own name untouched keeps following it, rather than pinning the name shown at opening.
+        if (hadCustom || text.trim() != opened) Repo.renamePrinter(serial, text)
         close()
     }) {
         androidx.compose.material3.OutlinedTextField(text, { text = it.capPrinterName() }, Modifier.fillMaxWidth(), singleLine = true,

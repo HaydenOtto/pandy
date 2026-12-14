@@ -783,7 +783,8 @@ fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty()
     when {
         s == null -> AmsSlotArt.Unknown
         s.empty -> AmsSlotArt.Empty
-        s.known -> AmsSlotArt.Loaded(s.color)
+        // "?" is the integration's "spool present but not set up": its colour isn't the filament's.
+        s.known && s.type != "?" -> AmsSlotArt.Loaded(s.color)
         else -> AmsSlotArt.Unknown
     }
 }
