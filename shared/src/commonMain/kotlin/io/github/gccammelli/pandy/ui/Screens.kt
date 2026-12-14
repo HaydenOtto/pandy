@@ -448,7 +448,7 @@ private fun RenameSheet(p: Printer, close: () -> Unit) {
     if (p.serial != serial) { LaunchedEffect(Unit) { close() }; return }
     Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = {
         // Saving the printer's own name untouched keeps following it, rather than pinning the name shown at opening.
-        if (hadCustom || text.trim() != opened) Repo.renamePrinter(serial, text)
+        if (hadCustom || text.trim() != opened.trim()) Repo.renamePrinter(serial, text)
         close()
     }) {
         androidx.compose.material3.OutlinedTextField(text, { text = it.capPrinterName() }, Modifier.fillMaxWidth(), singleLine = true,
