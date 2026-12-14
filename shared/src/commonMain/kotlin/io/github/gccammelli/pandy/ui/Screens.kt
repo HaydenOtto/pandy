@@ -437,6 +437,12 @@ fun PrinterSettingsScreen(p: Printer) {
     )
 }
 
+/**
+ * Whether saving the Device Name sheet stores [text]: always when a Pandy name exists, else only when it differs from
+ * the name [opened] showed (spaces aside), so an untouched Save keeps following the printer's announced name.
+ */
+internal fun renameChangesName(hadCustom: Boolean, opened: String, text: String) = hadCustom || text.trim() != opened.trim()
+
 /** Names the printer in Pandy: the header, the printer list and the status notification use it. */
 @Composable
 private fun RenameSheet(p: Printer, close: () -> Unit) {
@@ -448,7 +454,7 @@ private fun RenameSheet(p: Printer, close: () -> Unit) {
     if (p.serial != serial) { LaunchedEffect(Unit) { close() }; return }
     Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = {
         // Saving the printer's own name untouched keeps following it, rather than pinning the name shown at opening.
-        if (hadCustom || text.trim() != opened.trim()) Repo.renamePrinter(serial, text)
+        if (renameChangesName(hadCustom, opened, text)) Repo.renamePrinter(serial, text)
         close()
     }) {
         androidx.compose.material3.OutlinedTextField(text, { text = it.capPrinterName() }, Modifier.fillMaxWidth(), singleLine = true,

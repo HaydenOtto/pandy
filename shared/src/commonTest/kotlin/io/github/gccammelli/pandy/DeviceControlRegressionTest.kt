@@ -123,6 +123,13 @@ class DeviceControlRegressionTest {
         assertEquals(null, hexBits("not hex", 0, 2))
     }
 
+    @Test fun anUntouchedDeviceNameSaveDoesNotPinTheAnnouncedName() {
+        assertFalse(io.github.gccammelli.pandy.ui.renameChangesName(false, " X1 ", "X1")) // HA can report surrounding spaces
+        assertFalse(io.github.gccammelli.pandy.ui.renameChangesName(false, "X1", "X1"))
+        assertTrue(io.github.gccammelli.pandy.ui.renameChangesName(false, "X1", "Workshop"))
+        assertTrue(io.github.gccammelli.pandy.ui.renameChangesName(true, "Workshop", "Workshop")) // a Pandy name is kept
+    }
+
     // ---------- AMS slots on the printer picture ----------
 
     private fun amsPrinter(vararg trays: Pair<Int, String?>): Printer {
