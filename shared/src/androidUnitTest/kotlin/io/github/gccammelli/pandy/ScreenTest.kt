@@ -485,6 +485,9 @@ class ScreenTest {
         Repo.start()
         compose.waitUntil(5_000) { Repo.state.value.printers!!.single() !== renamed }
         assertEquals("Workshop X1", Repo.state.value.printers!!.single().name)
+        // Stop the stream and wait for it to end, so it can't touch the next test's state.
+        val live = Repo::class.java.getDeclaredField("liveJob").apply { isAccessible = true }.get(Repo) as kotlinx.coroutines.Job?
+        Repo.stop(); runBlocking { live?.join() }
         // Blank goes back to the printer's own name; an overlong name is cut.
         Repo.renamePrinter(serial, "   ")
         kotlin.test.assertNull(Repo.printerName(serial))
