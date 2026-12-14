@@ -143,7 +143,20 @@ private fun JsonElement?.flagValue(): Boolean? = (this as? JsonPrimitive)?.conte
 }
 private fun JsonObject.flag(k: String): Boolean? = this[k].flagValue() ?: (this[k] as? JsonObject)?.get("enable").flagValue()
 private fun JsonObject.bit(k: String, bit: Int): Boolean? = str(k)?.toLongOrNull()?.let { (it and (1L shl bit)) != 0L }
-private fun JsonObject.hexBit(k: String, bit: Int): Boolean? = str(k)?.toLongOrNull(16)?.let { (it and (1L shl bit)) != 0L }
+private fun JsonObject.hexBit(k: String, bit: Int): Boolean? = str(k)?.let { hexFlag(it, bit) }
+
+/**
+ * Bit [bit] of a hex capability field such as "fun" (BambuStudio's `get_flag_bits`). Parsed unsigned, so a 64-bit
+ * value with its top bit set still reads; null when the text isn't hex.
+ */
+internal fun hexFlag(hex: String, bit: Int): Boolean? =
+    hex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16)?.let { (it shr bit) and 1uL == 1uL }
+
+/** "fun" bit 29: Developer Mode is off, so the printer only takes commands signed by Bambu's own apps. */
+internal const val FUN_SIGNED_COMMANDS = 29
+
+/** "fun" bit 39: the firmware takes the bed target as a `set_bed_temp` command (BambuStudio's `m_support_mqtt_bet_ctrl`). */
+internal const val FUN_MQTT_BED_TEMP = 39
 private fun JsonObject.layerInt(k: String, live: Boolean, progress: Int): Int? {
     val top = int(k)
     val nested = o("3D")?.int(k)
@@ -208,7 +221,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     add("binary_sensor", "online", connected)
     // Developer Mode off = the printer only takes commands signed by Bambu's own apps (bit 0x20000000 of "fun", as
     // the Home Assistant integration reads it): status still flows, controls don't.
-    val signed = p.str("fun")?.toLongOrNull(16)?.let { it and 0x20000000L != 0L } ?: false
+    val signed = p.hexBit("fun", FUN_SIGNED_COMMANDS) ?: false
     add("binary_sensor", "developer_lan_mode", if (signed) "off" else "on")
     p.o("ipcam")?.let { add("binary_sensor", "timelapse", if (it.str("timelapse") == "enable") "on" else "off") }
     val hms = (p["hms"] as? JsonArray).orEmpty().mapNotNull { e ->
@@ -1004,7 +1017,7 @@ class DirectPrinter(
                     "target_nozzle_temperature" -> gcode("M104 S$v\n")
                     "target_left_nozzle_temperature" -> gcode("M104 T1 S$v\n")
                     "target_right_nozzle_temperature" -> gcode("M104 T0 S$v\n")
-                    "target_bed_temperature" -> gcode("M140 S$v\n")
+                    "target_bed_temperature" -> setBed(v)
                 }
             }
             "select/select_option" -> {
@@ -1165,7 +1178,12 @@ class DirectPrinter(
         throw ApiException("The camera didn't send a picture")
     }
 
-    private fun controlBlocked() = report.o("print")?.str("fun")?.toLongOrNull(16)?.let { it and 0x20000000L != 0L } ?: false
+    private fun controlBlocked() = report.o("print")?.hexBit("fun", FUN_SIGNED_COMMANDS) ?: false
+
+    /** Firmware that advertises [FUN_MQTT_BED_TEMP] can ignore a raw M140 mid-print, so it gets the command BambuStudio sends. */
+    private fun setBed(celsius: Int) =
+        if (report.o("print")?.hexBit("fun", FUN_MQTT_BED_TEMP) == true) publish(printCmd("set_bed_temp") { JsonObject(this + ("temp" to JsonPrimitive(celsius))) })
+        else gcode("M140 S$celsius\n")
 
     companion object {
         const val NEEDS_HA = "This needs Home Assistant: Me › Settings › Home Assistant."

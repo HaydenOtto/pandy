@@ -76,7 +76,7 @@ class KitTest {
                     StepButton(Icons.Default.Close, true) {}; StepButton(Icons.Default.Close, false, "disabled") {}
                     SpoolDot(Color.Red); SpoolDot(Color.Blue, 24.dp, bordered = false)
                     PrinterArt(Modifier.size(80.dp), ams = false, lit = false); PrinterArt(Modifier.size(80.dp), ams = true, lit = true)
-                    PrinterArt(Modifier.size(80.dp), ams = true, lit = false, dark = true); PrinterArt(Modifier.size(80.dp), ams = true, lit = true, dark = false, amsColors = listOf(Color.Red, Color.Green))
+                    PrinterArt(Modifier.size(80.dp), ams = true, lit = false, dark = true); PrinterArt(Modifier.size(80.dp), ams = true, lit = true, dark = false, amsSlots = listOf(AmsSlotArt.Loaded(0xFFFF0000), AmsSlotArt.Loaded(0xFFFFFFFF), AmsSlotArt.Empty, AmsSlotArt.Unknown))
                     PandaMark(Modifier.size(40.dp))
                 }
                 1 -> Page("plain", null) { T("body") }

@@ -760,6 +760,26 @@ fun Printer.activePlate(): Int? =
         Regex("""plate[_\s](\d+)""", RegexOption.IGNORE_CASE).find(s)?.groupValues?.get(1)?.toIntOrNull()
     }
 
+/** What one AMS slot on the printer picture shows. */
+sealed interface AmsSlotArt {
+    /** A spool whose filament is known, in its colour (ARGB). */
+    data class Loaded(val color: Long) : AmsSlotArt
+    /** The AMS reports nothing in the slot. */
+    data object Empty : AmsSlotArt
+    /** A spool of unknown filament, or no tray state from the printer yet: never drawn as a white spool. */
+    data object Unknown : AmsSlotArt
+}
+
+/** The slots of the printer's first AMS, in order, for the printer picture (empty when it has none). */
+fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty().map { s ->
+    when {
+        s == null -> AmsSlotArt.Unknown
+        s.empty -> AmsSlotArt.Empty
+        s.known -> AmsSlotArt.Loaded(s.color)
+        else -> AmsSlotArt.Unknown
+    }
+}
+
 /** The currently loaded absolute tray IDs (plus 254 and 255 for external spools). */
 fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->
     spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) } }
