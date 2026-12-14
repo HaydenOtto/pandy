@@ -7,6 +7,12 @@ data class EngineInfo(val version: String, val engineSha256: String, val resourc
 
 data class EngineChoice(val id: String, val name: String, val version: String)
 
+/**
+ * The slicing engines Pandy knows, by the id the plugin reports them with. Every slicing feature is built and tested on
+ * each: the print-sequence checks have a folder of the engine's own sliced plates per id (SequenceFixtureTest).
+ */
+val KNOWN_ENGINES = listOf("bambu", "orca")
+
 /** Boundary implemented by the Android plugin and, later, an iOS engine. */
 interface StudioEngine {
     suspend fun profiles(): ProfileSource

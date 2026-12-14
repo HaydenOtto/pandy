@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) Giancarlo Cammelli
-"""Slices the print-sequence test plates with the official Bambu Studio command line and stores the G-code the
-Kotlin tests read (shared/src/androidUnitTest/resources/sequence/*.gcode.gz, with manifest.json).
+"""Slices the print-sequence test plates with a slicer's official command line and stores the G-code the Kotlin
+tests read (shared/src/androidUnitTest/resources/sequence-ENGINE/*.gcode.gz, with manifest.json).
 
-    tools/sequence_fixtures.py BAMBU_STUDIO_APPRUN PROFILES_BBL_DIR
+    tools/sequence_fixtures.py [--engine bambu|orca] SLICER PROFILES_BBL_DIR
+    tools/sequence_fixtures.py [--engine bambu|orca] SLICER PROFILES_BBL_DIR --random OUT_DIR COUNT [SEED]
+
+SLICER is Bambu Studio's AppRun (2.8, as the plugin's engine) or OrcaSlicer's AppImage (2.5.0), with that release's
+own BBL profiles. Every engine the app knows (KNOWN_ENGINES in Engine.kt) needs its folder of plates.
 
 Each plate is a plain 3MF, as Studio writes it: the objects keep their places (the plate settings name the bed type,
 and --arrange 0), and they print in the order they are listed. "accepted" plates must slice; "refused" plates must be
@@ -19,7 +23,9 @@ import sys
 import tempfile
 import zipfile
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "shared", "src", "androidUnitTest", "resources", "sequence")
+RESOURCES = os.path.join(os.path.dirname(__file__), "..", "shared", "src", "androidUnitTest", "resources")
+ENGINE = "bambu"
+OUT = os.path.join(RESOURCES, "sequence-bambu")
 
 PRINTERS = {
     # key: (machine preset, process preset, filament preset)
@@ -85,10 +91,17 @@ def box3mf(path, boxes, bed_type="Textured PEI Plate"):
         z.writestr("Metadata/model_settings.config", settings)
 
 
+def radius(m):
+    """The toolhead's reach: OrcaSlicer reads extruder_clearance_radius (Bambu's max radius becomes it when it has none)."""
+    if ENGINE == "orca" and m.get("extruder_clearance_radius"):
+        return float(m["extruder_clearance_radius"])
+    return float(m["extruder_clearance_max_radius"])
+
+
 def layouts(m):
     """The plates for a printer, from its own clearances (machine preset m)."""
-    r = float(m["extruder_clearance_max_radius"]); rod = float(m["extruder_clearance_height_to_rod"])
-    lid = float(m["extruder_clearance_height_to_lid"]); dist = float(m["extruder_clearance_dist_to_rod"])
+    r = radius(m); rod = float(m["extruder_clearance_height_to_rod"])
+    lid = float(m["extruder_clearance_height_to_lid"]); dist = float(m.get("extruder_clearance_dist_to_rod", 33))
     xs = [float(p.split("x")[0]) for p in m["printable_area"]]; ys = [float(p.split("x")[1]) for p in m["printable_area"]]
     x0, y0 = min(xs) + 25, min(ys) + 40
     s = 10.0
@@ -110,6 +123,10 @@ def layouts(m):
     exact = "accepted" if struct.unpack("f", struct.pack("f", rod))[0] <= rod else "refused"
     cases["rod-exact"] = ("by object", [("rod high", s, s, rod, x0, y0, 1), ("after", s, s, 8, x0 + s + gap, y0, 1)], exact)
     cases["rod-over"] = ("by object", [("over rod", s, s, rod + 0.5, x0, y0, 1), ("after", s, s, 8, x0 + s + gap, y0, 1)], "refused")
+    # Taller than the rod, the next object behind it: Bambu Studio counts it level within dist_to_rod, OrcaSlicer
+    # within half the reach. Halfway between the two, one engine accepts and the other refuses.
+    band = (dist + r / 2) / 2
+    cases["rod-band"] = ("by object", [("tall", s, s, rod + 5, x0, y0, 1), ("behind", s, s, 8, x0 + s + gap, y0 + s + band, 1)], "either")
     if lid + 1 < float(m["printable_height"]):
         # Not level in Y with what prints after it, so only the toolhead's height limits it.
         apart = ("after", s, s, 8, x0 + s + gap, y0 + s + max(gap, dist + 1), 1)
@@ -130,7 +147,9 @@ def run(appimage, root, key, case, seq, boxes, expect, workdir, manifest, extra_
     names = []
     for i in range(filaments):
         names.append(f"filament{i + 1}.json")
-        json.dump({**fil, "type": "filament", "from": "User", "inherits": filament, "name": f"case filament {i + 1}", "filament_settings_id": [f"case filament {i + 1}"]}, open(os.path.join(d, names[-1]), "w"))
+        # OrcaSlicer refuses a user filament that inherits a system one when loaded this way; Bambu Studio needs it.
+        user = {"type": "filament", "from": "User", "inherits": filament, "name": f"case filament {i + 1}", "filament_settings_id": [f"case filament {i + 1}"]}
+        json.dump(fil if ENGINE == "orca" else {**fil, **user}, open(os.path.join(d, names[-1]), "w"))
     box3mf(os.path.join(d, "plate.3mf"), boxes)
     p = subprocess.run([appimage, "--load-settings", "machine.json;process.json", "--load-filaments", ";".join(names),
                         "--arrange", "0", "--slice", "0", "--export-3mf", "out.gcode.3mf", "--outputdir", d, "plate.3mf"],
@@ -163,10 +182,10 @@ def random_plates(appimage, root, out, count, seed):
     manifest = {}
     with tempfile.TemporaryDirectory() as work:
         for n in range(count):
-            key = rnd.choice(["X1C", "A1", "H2D", "P2S"])
+            key = rnd.choice(list(PRINTERS))
             m = flatten(root, "machine", PRINTERS[key][0])
             xs = [float(p.split("x")[0]) for p in m["printable_area"]]; ys = [float(p.split("x")[1]) for p in m["printable_area"]]
-            r = float(m["extruder_clearance_max_radius"]); rod = float(m["extruder_clearance_height_to_rod"]); lid = float(m["extruder_clearance_height_to_lid"])
+            r = radius(m); rod = float(m["extruder_clearance_height_to_rod"]); lid = float(m["extruder_clearance_height_to_lid"])
             boxes = []
             for i in range(rnd.randint(2, 3)):
                 sx, sy = rnd.uniform(4, 25), rnd.uniform(4, 25)
@@ -185,6 +204,12 @@ def random_plates(appimage, root, out, count, seed):
 
 
 def main():
+    global ENGINE, OUT
+    if len(sys.argv) > 2 and sys.argv[1] == "--engine":
+        ENGINE = sys.argv[2]
+        assert ENGINE in ("bambu", "orca"), ENGINE
+        OUT = os.path.join(RESOURCES, f"sequence-{ENGINE}")
+        del sys.argv[1:3]
     if len(sys.argv) > 3 and sys.argv[3] == "--random":
         # tools/sequence_fixtures.py APPRUN PROFILES --random OUT_DIR COUNT [SEED]
         random_plates(sys.argv[1], sys.argv[2], sys.argv[4], int(sys.argv[5]), int(sys.argv[6]) if len(sys.argv) > 6 else 1)

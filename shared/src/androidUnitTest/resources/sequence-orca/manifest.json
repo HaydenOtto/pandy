@@ -89,7 +89,7 @@
  "A1-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -121,6 +121,43 @@
   "print_sequence": "by object",
   "printer": "A1",
   "result": "refused"
+ },
+ "A1-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "gcode": "A1-rod-band.gcode.gz",
+  "message": "Success.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     30.0
+    ]
+   },
+   {
+    "centre": [
+     108.6,
+     96.5
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "A1",
+  "result": "accepted"
  },
  "A1-rod-exact": {
   "case": "rod-exact",
@@ -162,7 +199,7 @@
  "A1-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -198,7 +235,7 @@
  "A1-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -234,7 +271,7 @@
  "A1-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -357,7 +394,7 @@
  "A1M-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -389,6 +426,43 @@
   "print_sequence": "by object",
   "printer": "A1M",
   "result": "refused"
+ },
+ "A1M-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "gcode": "A1M-rod-band.gcode.gz",
+  "message": "Success.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     30.0
+    ]
+   },
+   {
+    "centre": [
+     108.6,
+     96.5
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "A1M",
+  "result": "accepted"
  },
  "A1M-rod-exact": {
   "case": "rod-exact",
@@ -430,7 +504,7 @@
  "A1M-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -466,7 +540,7 @@
  "A1M-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -502,7 +576,7 @@
  "A1M-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -625,7 +699,7 @@
  "H2D-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -661,7 +735,7 @@
  "H2D-lid-over": {
   "case": "lid-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -694,10 +768,47 @@
   "printer": "H2D",
   "result": "refused"
  },
+ "H2D-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "gcode": "H2D-rod-band.gcode.gz",
+  "message": "Success.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     52.4
+    ]
+   },
+   {
+    "centre": [
+     131.6,
+     99.0
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "H2D",
+  "result": "accepted"
+ },
  "H2D-rod-exact": {
   "case": "rod-exact",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -733,7 +844,7 @@
  "H2D-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -769,7 +880,7 @@
  "H2D-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -805,7 +916,7 @@
  "H2D-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -928,7 +1039,7 @@
  "P1S-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -964,7 +1075,7 @@
  "P1S-lid-over": {
   "case": "lid-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1034,6 +1145,42 @@
   "printer": "P1S",
   "result": "accepted"
  },
+ "P1S-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     39.0
+    ]
+   },
+   {
+    "centre": [
+     103.6,
+     83.5
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "P1S",
+  "result": "refused"
+ },
  "P1S-rod-exact": {
   "case": "rod-exact",
   "expected": "accepted",
@@ -1074,7 +1221,7 @@
  "P1S-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1110,7 +1257,7 @@
  "P1S-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1146,7 +1293,7 @@
  "P1S-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1269,7 +1416,7 @@
  "P2S-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1305,7 +1452,7 @@
  "P2S-lid-over": {
   "case": "lid-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1375,6 +1522,43 @@
   "printer": "P2S",
   "result": "accepted"
  },
+ "P2S-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "gcode": "P2S-rod-band.gcode.gz",
+  "message": "Success.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     37.5
+    ]
+   },
+   {
+    "centre": [
+     107.6,
+     86.25
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "P2S",
+  "result": "accepted"
+ },
  "P2S-rod-exact": {
   "case": "rod-exact",
   "expected": "accepted",
@@ -1415,7 +1599,7 @@
  "P2S-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1451,7 +1635,7 @@
  "P2S-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1487,7 +1671,7 @@
  "P2S-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1821,7 +2005,7 @@
  "X1C-edge-refused": {
   "case": "edge-refused",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1894,7 +2078,7 @@
  "X1C-lid-over": {
   "case": "lid-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -1964,6 +2148,42 @@
   "printer": "X1C",
   "result": "accepted"
  },
+ "X1C-rod-band": {
+  "case": "rod-band",
+  "expected": "either",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
+  "objects": [
+   {
+    "centre": [
+     25.0,
+     40.0
+    ],
+    "filament": 1,
+    "name": "tall",
+    "size": [
+     10.0,
+     10.0,
+     39.0
+    ]
+   },
+   {
+    "centre": [
+     103.6,
+     83.5
+    ],
+    "filament": 1,
+    "name": "behind",
+    "size": [
+     10.0,
+     10.0,
+     8
+    ]
+   }
+  ],
+  "print_sequence": "by object",
+  "printer": "X1C",
+  "result": "refused"
+ },
  "X1C-rod-exact": {
   "case": "rod-exact",
   "expected": "accepted",
@@ -2004,7 +2224,7 @@
  "X1C-rod-over": {
   "case": "rod-over",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -2040,7 +2260,7 @@
  "X1C-too-close": {
   "case": "too-close",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [
@@ -2076,7 +2296,7 @@
  "X1C-too-tall": {
   "case": "too-tall",
   "expected": "refused",
-  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Bambu Studio before uploading.",
+  "message": "Object conflicts were detected when using print-by-object mode. Please verify the slicing of all plates in Orca Slicer before uploading.",
   "objects": [
    {
     "centre": [

@@ -103,15 +103,19 @@ sealed class SequenceProblem(val objects: List<Int>) {
  *   object is lower than the bare nozzle, only the nozzle's own width. Unlike Bambu Studio, the brim counts too: the
  *   nozzle draws it that much nearer the objects already printed;
  * - each object but the last is no taller than the toolhead ([Clearance.heightToLid]), and no taller than the gantry
- *   rod ([Clearance.heightToRod]) when an object printed after it is level with it in Y (within [Clearance.distToRod]):
- *   the rod sweeps over it while that object prints.
+ *   rod ([Clearance.heightToRod]) when an object printed after it is level with it in Y: the rod sweeps over it while
+ *   that object prints. Level means within [rodReach]: the wider of Bambu Studio's [Clearance.distToRod] and
+ *   OrcaSlicer's half the toolhead's reach, so a plate that passes here passes both engines' checks.
  * The engine checks the same again and refuses the plate, and Pandy checks the sliced G-code itself ([SequenceGcode]).
  */
 object SequentialPlate {
     /** What Bambu Studio leaves between outlines it lets through: 0.1 mm off each side's half. */
     const val SLACK = 0.2
 
-    fun check(objects: List<Footprint>, c: Clearance, skirt: Double = 0.0, brim: Double = 0.0): List<SequenceProblem> {
+    /** How far apart in Y two objects count as level, for the rod: the wider of Bambu Studio's and OrcaSlicer's. */
+    fun rodReach(c: Clearance) = max(c.distToRod, c.radius / 2)
+
+    fun check(objects: List<Footprint>, c: Clearance, skirt: Double = 0.0, brim: Double = 0.0, rodReach: Double = rodReach(c)): List<SequenceProblem> {
         if (objects.size < 2) return emptyList()
         val allShort = objects.all { it.height < c.nozzleHeight }
         var side = 0.5 * (if (allShort) Clearance.NOZZLE_RADIUS else c.radius) - SLACK / 2
@@ -132,7 +136,7 @@ object SequentialPlate {
             val y = Planar.yRange(o.hull)
             val under = (k + 1 until objects.size).firstOrNull { i ->
                 objects[i].hull.isNotEmpty() && Planar.yRange(objects[i].hull).let { yi ->
-                    min(y.endInclusive, yi.endInclusive) + c.distToRod - max(y.start, yi.start) > 0.0
+                    min(y.endInclusive, yi.endInclusive) + rodReach - max(y.start, yi.start) > 0.0
                 }
             }
             if (under != null && o.height > c.heightToRod)

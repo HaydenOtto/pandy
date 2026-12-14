@@ -160,6 +160,17 @@ class SequentialPlateTest {
         assertEquals(emptyList(), SequentialPlate.check(listOf(Plates.box("short", 0.0, 0.0, 10.0, 10.0, 5.0), Plates.box("tall", 10.0 + far, 0.0, 10.0, 10.0, 249.0)), x1))
     }
 
+    @Test fun levelInYMeansTheWiderOfBothEnginesRules() {
+        // On an X1 Bambu Studio counts objects level for the rod within 33 mm in Y, OrcaSlicer within 34 (half the
+        // reach); on an A1, 56.5 and 36.5. Pandy takes the wider, so a plate passes here only if it passes both.
+        assertEquals(34.0, SequentialPlate.rodReach(x1))
+        assertEquals(56.5, SequentialPlate.rodReach(Clearance.KNOWN.getValue("Bambu Lab A1")))
+        val plate = { dy: Double -> listOf(Plates.box("tall", 0.0, 0.0, 10.0, 10.0, x1.heightToRod + 5), Plates.box("behind", 10.0 + x1.radius + 1, 10.0 + dy, 10.0, 10.0, 5.0)) }
+        assertEquals(1, SequentialPlate.check(plate(33.5), x1).size)
+        assertEquals(emptyList(), SequentialPlate.check(plate(33.5), x1, rodReach = x1.distToRod)) // Bambu Studio's rule alone
+        assertEquals(emptyList(), SequentialPlate.check(plate(34.5), x1))
+    }
+
     @Test fun printOrderMatters() {
         val far = x1.radius + 1
         val tall = Plates.box("tall", 0.0, 0.0, 10.0, 10.0, 100.0); val short = Plates.box("short", 10.0 + far, 0.0, 10.0, 10.0, 5.0)

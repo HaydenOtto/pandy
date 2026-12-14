@@ -17,30 +17,51 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
+/** Every engine Pandy knows has its own sliced plates, and a test class running the checks on them. */
+class SequenceEnginesTest {
+    @Test fun everyKnownEngineHasPlates() {
+        val covered = mapOf("bambu" to BambuSequenceFixtureTest::class, "orca" to OrcaSequenceFixtureTest::class)
+        for (id in KNOWN_ENGINES) {
+            assertTrue(id in covered, "engine $id has no by-object safety tests")
+            assertTrue(javaClass.classLoader!!.getResource("sequence-$id/manifest.json") != null, "engine $id has no sliced plates (tools/sequence_fixtures.py --engine $id)")
+        }
+    }
+}
+
+/** Bambu Studio 2.8, the plugin's Bambu engine: Bambu Studio counts objects level for the rod within dist_to_rod. */
+class BambuSequenceFixtureTest : SequenceFixtureTest("bambu", rodReach = { it.distToRod },
+    // Bambu Studio leaves the brim out of its check; the X1's first-layer scan between objects is the printer's own.
+    stricter = setOf("X1C-brim-close", "X1C-first-layer-scan"))
+
+/** OrcaSlicer 2.5.0, the plugin's Orca engine: Orca counts objects level for the rod within half the reach. */
+class OrcaSequenceFixtureTest : SequenceFixtureTest("orca", rodReach = { it.radius / 2 },
+    // As for Bambu Studio, and Orca's narrower level band on the A1s, where it lets the rod sweep over a taller object.
+    stricter = setOf("X1C-brim-close", "X1C-first-layer-scan", "A1-rod-band", "A1M-rod-band"))
+
 /**
- * The G-code check against real Bambu Studio 2.8 output (tools/sequence_fixtures.py): every plate Bambu Studio sliced
- * passes, the same plates with one unsafe change each do not, and Pandy's own plate check agrees with Bambu Studio's
- * on every plate it sliced or refused.
+ * The G-code check against an engine's real output (tools/sequence_fixtures.py --engine): every plate the engine
+ * sliced passes (but for the plates Pandy is stricter on), the same plates with one unsafe change each do not, and
+ * Pandy's plate check, with the engine's own rule for the rod, agrees with the engine on every plate it sliced or refused.
  */
-class SequenceFixtureTest {
-    /** PANDY_SEQUENCE_PLATES: a folder of plates made with `tools/sequence_fixtures.py ... --random`, instead of the stored ones. */
-    private val folder = System.getenv("PANDY_SEQUENCE_PLATES")?.let(::File)
+abstract class SequenceFixtureTest(val engine: String, val rodReach: (Clearance) -> Double, stricter: Set<String>) {
+    /**
+     * PANDY_SEQUENCE_PLATES: a folder of plates made with `tools/sequence_fixtures.py --engine E ... --random`, used
+     * instead of the stored ones by the test class of PANDY_SEQUENCE_ENGINE (bambu when not set).
+     */
+    private val folder = System.getenv("PANDY_SEQUENCE_PLATES")?.takeIf { (System.getenv("PANDY_SEQUENCE_ENGINE") ?: "bambu") == engine }?.let(::File)
     private val manifest: JsonObject by lazy { Json.parseToJsonElement(resource("sequence/manifest.json").decodeToString()).jsonObject }
     private fun resource(name: String) = folder?.let { File(it, name.removePrefix("sequence/")).readBytes() }
-        ?: requireNotNull(javaClass.classLoader!!.getResourceAsStream(name)) { name }.readBytes()
+        ?: requireNotNull(javaClass.classLoader!!.getResourceAsStream(name.replace("sequence/", "sequence-$engine/"))) { name }.readBytes()
     private fun gcode(name: String) = GZIPInputStream(resource("sequence/$name").inputStream()).readBytes().decodeToString()
-    /**
-     * Plates Bambu Studio slices that Pandy refuses: Bambu Studio leaves the brim out of its by-object check, and the
-     * X1's first-layer scan before each object's second layer moves the head where Pandy cannot follow it.
-     */
-    private val stricter = setOf("X1C-brim-close", "X1C-first-layer-scan")
+    /** Plates the engine slices that Pandy refuses. */
+    private val stricter = if (folder != null) emptySet() else stricter
     private val accepted get() = manifest.filterValues { it.jsonObject["result"]!!.jsonPrimitive.content == "accepted" }.filterKeys { it !in stricter }
     private val byObject get() = accepted.filterValues { it.jsonObject["print_sequence"]!!.jsonPrimitive.content == "by object" }
 
     @Test fun everyPlateRanAsExpected() {
         if (folder != null) return
         assertTrue(manifest.size >= 20, "fixtures: ${manifest.keys}")
-        for ((name, e) in manifest) assertEquals(e.jsonObject["expected"]!!.jsonPrimitive.content, e.jsonObject["result"]!!.jsonPrimitive.content, name)
+        for ((name, e) in manifest) e.jsonObject["expected"]!!.jsonPrimitive.content.takeIf { it != "either" }?.let { assertEquals(it, e.jsonObject["result"]!!.jsonPrimitive.content, name) }
         for (printer in listOf("X1C", "P1S", "A1", "A1M", "P2S", "H2D")) assertTrue("$printer-by-object" in byObject, printer)
     }
 
@@ -49,6 +70,16 @@ class SequenceFixtureTest {
             val text = gcode(e.jsonObject["gcode"]!!.jsonPrimitive.content)
             assertEquals(emptyList(), SequenceGcode.problems(text), name)
             assertEquals(emptyList(), Safety.problems(text), name)
+        }
+    }
+
+    /** What the engine sliced and Pandy is stricter on is refused by the G-code check (or the plate check). */
+    @Test fun platesPandyIsStricterOnAreRefused() {
+        if (folder != null) return
+        for (name in stricter) {
+            val e = manifest[name]?.jsonObject ?: continue
+            assertEquals("accepted", e["result"]!!.jsonPrimitive.content, name)
+            assertTrue(SequenceGcode.problems(gcode(e["gcode"]!!.jsonPrimitive.content)).isNotEmpty(), name)
         }
     }
 
@@ -72,8 +103,8 @@ class SequenceFixtureTest {
         }
     }
 
-    /** Pandy's plate check refuses exactly the plates Bambu Studio refused. */
-    @Test fun plateCheckAgreesWithBambuStudio() {
+    /** Pandy's plate check, with the engine's rule for the rod, refuses exactly the plates the engine refused. */
+    @Test fun plateCheckAgreesWithTheEngine() {
         for ((name, e) in manifest) {
             val o = e.jsonObject
             if (o["print_sequence"]!!.jsonPrimitive.content != "by object") continue
@@ -89,7 +120,8 @@ class SequenceFixtureTest {
                 SequentialPlate.skirtReach(mapOf("skirt_per_object" to "1", "skirt_loops" to "2", "skirt_distance" to "3", "skirt_height" to "1",
                     "nozzle_diameter" to "0.4", "initial_layer_print_height" to "0.2", "initial_layer_line_width" to "0.5")::get) else 0.0
             val brim = if (o["case"]!!.jsonPrimitive.content.startsWith("brim")) SequentialPlate.brimReach(mapOf("brim_type" to "outer_only", "brim_width" to "5")::get) else 0.0
-            val problems = SequentialPlate.check(objects, Clearance.KNOWN.getValue(model), skirt, brim)
+            val c = Clearance.KNOWN.getValue(model)
+            val problems = SequentialPlate.check(objects, c, skirt, brim, rodReach(c))
             assertEquals(o["result"]!!.jsonPrimitive.content == "refused" || name == "X1C-brim-close", problems.isNotEmpty(), "$name: ${problems.map { it.message(objects.map { it.name }) }}")
         }
     }
@@ -158,7 +190,7 @@ class SequenceFixtureTest {
      * equivalence runs) passes: the check must not refuse what Bambu Studio and the engine produce. Skipped without it.
      */
     @Test fun corpusPasses() {
-        val root = System.getenv("PANDY_GCODE_CORPUS")?.let(::File) ?: return
+        val root = System.getenv("PANDY_GCODE_CORPUS")?.takeIf { engine == "bambu" }?.let(::File) ?: return
         val limit = System.getenv("PANDY_GCODE_CORPUS_LIMIT")?.toIntOrNull() ?: Int.MAX_VALUE
         val seen = HashSet<String>()
         var checked = 0; var byObjectFiles = 0
