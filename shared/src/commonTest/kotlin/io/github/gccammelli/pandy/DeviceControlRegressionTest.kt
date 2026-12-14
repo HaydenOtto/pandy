@@ -160,6 +160,13 @@ class DeviceControlRegressionTest {
         assertEquals(AmsSlotArt.Loaded(0xFF0000FF), p.amsSlotArt()[0])
     }
 
+    @Test fun aSingleSlotAmsHtPicturesOneSlotNotFour() {
+        val ht = AmsInfo("ht", 128, "AMS HT", emptyMap(), mapOf(1 to "sensor.ht1"), protocolId = 128)
+        val p = Printer(PrinterInfo("printer", "serial", "X1", "X1C", null, emptyMap(), listOf(ht), emptyList()), mapOf(
+            "sensor.ht1" to Entity("sensor.ht1", "PLA", json.parseToJsonElement("""{"type":"PLA","color":"#0000FFFF"}""").jsonObject)))
+        assertEquals(listOf<AmsSlotArt>(AmsSlotArt.Loaded(0xFF0000FF)), p.amsSlotArt())
+    }
+
     @Test fun noAmsMeansNoSlots() {
         val p = Printer(PrinterInfo("printer", "serial", "P1S", "P1S", null, emptyMap(), emptyList(), emptyList()), emptyMap())
         assertTrue(p.amsSlotArt().isEmpty())
