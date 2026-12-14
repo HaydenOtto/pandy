@@ -219,6 +219,10 @@ object SequenceGcode {
         private var depth = 0; private var blockXY = false; private var blockZ = false; private var preZ = 0.0
         /** The modes when the block began: a block that leaves them changed, if skipped, leaves them unknown. */
         private var preModes = Triple(true, true, true)
+        /** Whether E changed inside the block: if the printer skipped it, the extruder's coordinate is not known. */
+        private var blockE = false
+        /** Whether the extruder's coordinate is known; until a G92 E outside any block says it, every absolute E counts. */
+        private var eKnown = true
 
         fun line(t: CharSequence, from: Int, to: Int) {
             var semi = to
@@ -288,10 +292,11 @@ object SequenceGcode {
                 cmd == "G92" -> {
                     if ((a.containsKey('X') || a.containsKey('Y') || a.containsKey('Z')) && printing && top > PURGE_HEIGHT)
                         report("g92", "", "G92 moves the coordinates after ${mm(top)} of print is on it; Pandy cannot follow the print there.")
-                    a['E']?.let { e = it }; a['X']?.let { x = it; kx = true }; a['Y']?.let { y = it; ky = true }; a['Z']?.let { z = it; kz = true }
+                    a['E']?.let { e = it; if (depth == 0) eKnown = true else blockE = true }; a['X']?.let { x = it; kx = true }; a['Y']?.let { y = it; ky = true }; a['Z']?.let { z = it; kz = true }
                 }
-                cmd == "M622" -> { if (depth++ == 0) { blockXY = false; blockZ = false; preZ = z; preModes = Triple(absolute, eAbsolute, xyPlane) } }
+                cmd == "M622" -> { if (depth++ == 0) { blockXY = false; blockZ = false; blockE = false; preZ = z; preModes = Triple(absolute, eAbsolute, xyPlane) } }
                 cmd == "M623" -> if (depth > 0 && --depth == 0) {
+                    if (blockE) eKnown = false
                     if (Triple(absolute, eAbsolute, xyPlane) != preModes && printing && top > LEVEL)
                         report("modes", "", "a block the printer may skip changes the coordinate modes, which Pandy then does not know.")
                     if (blockXY) { kx = false; ky = false }
@@ -337,11 +342,12 @@ object SequenceGcode {
             fun target(axis: Char, cur: Double) = a[axis]?.takeIf { it.isFinite() }?.let { if (absolute) it else cur + it } ?: cur
             val nx = target('X', x); val ny = target('Y', y); val nz = target('Z', z)
             val ev = a['E']?.takeIf { it.isFinite() }
-            val extruding = ev != null && (if (eAbsolute) ev > e + 1e-9 else ev > 1e-9)
+            // Absolute E with the coordinate unknown: any E may be an extrusion.
+            val extruding = ev != null && (if (eAbsolute) !eKnown || ev > e + 1e-9 else ev > 1e-9)
             val path: List<P2> = if (arc != 0 && (a.containsKey('I') || a.containsKey('J'))) arcPoints(nx, ny, a['I'] ?: 0.0, a['J'] ?: 0.0, arc, (a['P'] ?: 0.0).toInt())
                 else if (arc != 0 && a.containsKey('R')) radiusArc(nx, ny, a['R'] ?: Double.NaN, arc)
                 else listOf(P2(x, y), P2(nx, ny))
-            if (depth > 0) { if (nx != x || ny != y) blockXY = true; if (nz != z) blockZ = true }
+            if (depth > 0) { if (nx != x || ny != y) blockXY = true; if (nz != z) blockZ = true; if (ev != null) blockE = true }
             val known = kx && ky && kz
             if (!known) {
                 // Where the head is not known, the move's path is not either: it may cross the plate anywhere, so

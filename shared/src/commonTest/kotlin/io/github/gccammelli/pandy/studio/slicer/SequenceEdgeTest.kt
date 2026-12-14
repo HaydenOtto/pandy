@@ -299,9 +299,19 @@ class SequenceEdgeTest {
         val start = Plates.HEADER.replace("G1 Z2\n", "G1 X230 Y230 Z0.2\n" + (1..15).joinToString("") { "G1 Z${it * 0.2}\nG1 X231 Y230 E0.5\n" } +
             "G1 X20 Y5 Z0.3\nG1 X100 Y5 E3\nG1 Z2\n")
         assertEquals(emptyList(), problems(start + "; CHANGE_LAYER\nG1 X60 Y6 Z0.2\nG1 X61 Y6 E1\n"))
-        // Relative E carries the extruder on: after M82, E at the same value is a travel, not an extrusion.
-        val travel = column + "G1 Z21\nG1 X100 Y100\nM83\nG1 E1\nM82\nG1 X100 Y100 Z1\nG1 X25 Y20 E1\n"
-        assertTrue(problems(travel).none { "the 2nd" in it })
+        // Relative E carries the extruder on: E1 off the plate, then M82 and a move to E1 on it is a travel, which
+        // leaves nothing for homing to hit; to E2 it is an extrusion, and homing then is refused.
+        val eStart = Plates.HEADER + "; CHANGE_LAYER\nG92 E0\nM83\nG1 X10 Y-5 Z5\nG1 X12 Y-5 E1\nM82\n"
+        assertEquals(emptyList(), problems(eStart + "G1 X50 Y50 E1\nG28\n"))
+        assertTrue(problems(eStart + "G1 X50 Y50 E2\nG28\n").any { "G28 drives the nozzle down" in it })
+        // An E reset or extrusion inside a block the printer may skip: absolute E is not known after it, so the
+        // next move with E counts as an extrusion until an unconditional G92 E.
+        val skipped = Plates.HEADER + "; CHANGE_LAYER\nG92 E0\nM82\nG1 X10 Y-5 Z5\nM622 J1\nG1 E5\nM623\n"
+        assertTrue(problems(skipped + "G1 X50 Y50 E3\nG28\n").any { "G28" in it })
+        assertEquals(emptyList(), problems(skipped + "G92 E0\nG1 X50 Y50 E0\nG28\n"))
+        // A G92 E inside the block is no reset either.
+        val reset = Plates.HEADER + "; CHANGE_LAYER\nM82\nG1 X10 Y-5 Z5\nM622 J1\nG92 E0\nM623\n"
+        assertTrue(problems(reset + "G1 X50 Y50 E0\nG28\n").any { "G28" in it })
         // A block the printer may skip that leaves the modes changed.
         assertTrue(problems(column + "G1 Z21\nG1 X200 Y200\nM622 J1\nG91\nM623\n").any { "coordinate modes" in it })
         assertEquals(emptyList(), problems(column + "G1 Z21\nG1 X200 Y200\nM622 J1\nG91\nG1 Z1\nG90\nM623\nG1 X200 Y200 Z22\n"))
