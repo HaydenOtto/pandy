@@ -17,7 +17,7 @@ class SequenceEdgeTest {
         (1..100).joinToString("") { "G1 Z${it * 0.2}\nG1 X20.5 Y20 E0.1\nG1 X20 Y20 E0.1\n" } + "; stop printing object, unique label id: 1\n"
 
     @Test fun oddPrintableAreasMeanThePlaneIsThePlate() {
-        for (area in listOf("0x0,256x0", "0x0,abc,256x256", "0x0,1x2x3,4x4", "", "a,b,c")) {
+        for (area in listOf("0x0,256x0", "0x0,abc,256x256", "0x0,1x2x3,4x4", "", "a,b,c", "NaNx0,256x0,256x256,0x256", "0x0,Infinityx0,256x256,0x256", "0x0,256x0,256x256,0x256,oops")) {
             val s = SequenceGcode.settings("; CONFIG_BLOCK_START\n; printable_area = $area\n; CONFIG_BLOCK_END")
             assertTrue(s.maxX > 1e8 && s.minY < -1e8, area)
         }

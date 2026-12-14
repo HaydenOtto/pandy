@@ -120,9 +120,10 @@ object SequenceGcode {
     fun settings(gcode: CharSequence): Settings {
         val values = config(gcode)
         val c = Clearance.of(printerModel(values)) { values[it] }
-        val area = values["printable_area"]?.split(',')?.mapNotNull { p ->
-            p.trim().split('x').takeIf { it.size == 2 }?.let { (a, b) -> a.toDoubleOrNull()?.let { x -> b.toDoubleOrNull()?.let { y -> P2(x, y) } } }
-        }.orEmpty()
+        // Any point that is not two finite numbers makes the whole area unknown: the plane is the plate then.
+        val parts = values["printable_area"]?.split(',').orEmpty()
+        val area = parts.map { p -> p.trim().split('x').takeIf { it.size == 2 }?.let { (a, b) -> a.toDoubleOrNull()?.let { x -> b.toDoubleOrNull()?.let { y -> P2(x, y) } } } }
+            .takeIf { pts -> pts.all { it != null && it.x.isFinite() && it.y.isFinite() } }?.filterNotNull().orEmpty()
         return if (area.size >= 3) Settings(c, area.minOf { it.x }, area.minOf { it.y }, area.maxOf { it.x }, area.maxOf { it.y }, values["print_sequence"])
         else Settings(c, -1e9, -1e9, 1e9, 1e9, values["print_sequence"])
     }
