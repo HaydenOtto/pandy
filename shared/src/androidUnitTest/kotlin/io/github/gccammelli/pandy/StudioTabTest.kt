@@ -342,6 +342,31 @@ class StudioTabTest {
         assertNull(StudioSession.pluginUpdate)
     }
 
+    @Test fun anInstallThatFinishesDuringTheRetrysReleaseReadIsNotDownloadedAgain() {
+        pluginVersion = "0.1.4"; StudioSession.pluginUpdate = v015; StudioSession.pluginInstalling = "v0.1.5"
+        latestPlugin = Result.success(v015); releaseGate = kotlinx.coroutines.CompletableDeferred()
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer() }
+        compose.onNodeWithText("Update again").performClick()
+        compose.waitUntil(5000) { releaseReads == 1 }
+        pluginVersion = "0.1.5" // Android finishes while the release is read
+        releaseGate!!.complete(Unit)
+        compose.waitUntil(5000) { StudioSession.pluginInstalling == null }
+        assertEquals(0, installs)
+    }
+
+    @Test fun aNewerReleaseReplacesTheNoNewerNotice() {
+        pluginVersion = "0.1.5"; StudioSession.pluginUpdate = v015.copy(version = "v0.1.6")
+        latestPlugin = Result.success(v015)
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) }
+        compose.onNodeWithText("Update slicer").performClick()
+        compose.waitUntil(5000) { StudioSession.notice == "No newer slicer is published yet. Try again later." }
+        latestPlugin = Result.success(v015.copy(version = "v0.1.6")) // published since
+        StudioSession.pluginUpdate = v015.copy(version = "v0.1.6")
+        compose.onNodeWithText("Update slicer").performClick()
+        compose.waitUntil(5000) { installs == 1 }
+        assertNull(StudioSession.notice)
+    }
+
     @Test fun aStaleOfferSaysNothingNewerAfterItsCardGoes() {
         pluginInstalled = true; pluginVersion = "0.1.5"; StudioSession.pluginUpdate = v015; StudioSession.pluginChecked = true
         latestPlugin = Result.success(v015)

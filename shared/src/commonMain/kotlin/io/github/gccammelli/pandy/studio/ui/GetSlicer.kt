@@ -156,13 +156,16 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null) {
                 try {
                     // Already installed meanwhile: nothing to do. Nothing newer published: don't download it again.
                     if (reconcilePluginUpdate(ui)) return@launch
-                    val have = ui.slicerPluginVersion()
                     val latest = ui.latestSlicerPlugin()
+                    // Read after the release: Android may have installed it meanwhile.
+                    if (reconcilePluginUpdate(ui)) return@launch
+                    val have = ui.slicerPluginVersion()
                     if (have != null && !pluginUpdateAvailable(have, latest.version)) {
                         // Said where it outlives this card: the stale offer (and with it the card) goes.
                         error = NO_NEWER_SLICER; StudioSession.notice = NO_NEWER_SLICER; StudioSession.pluginUpdate = null
                     }
                     else {
+                        if (StudioSession.notice == NO_NEWER_SLICER) StudioSession.notice = null // a newer one replaces it
                         StudioSession.pluginUpdate = latest
                         ui.updateSlicerPlugin(latest) { progress = it } // the release just checked, not a new read
                         StudioSession.pluginInstalling = latest.version; StudioSession.pluginAttempt++
