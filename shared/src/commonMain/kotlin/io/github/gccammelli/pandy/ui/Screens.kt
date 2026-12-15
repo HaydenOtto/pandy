@@ -307,16 +307,17 @@ fun FilamentScreen(p: Printer) {
                 Gap(12.dp)
             }
             if (p.external.isNotEmpty()) Card {
-                T(if (p.external.size > 1) "External Spools" else "External Spool", 16.sp, weight = FontWeight.Bold)
+                T(if (p.info.external.size > 1) "External Spools" else "External Spool", 16.sp, weight = FontWeight.Bold)
                 Gap(12.dp)
-                p.external.forEachIndexed { i, s ->
-                    if (i > 0) Gap(10.dp)
+                p.external.forEachIndexed { row, s ->
+                    if (row > 0) Gap(10.dp)
+                    val i = s.slot // the holder: the list skips one that does not report
                     Row(Modifier.fillMaxWidth().clickable { open = s }, verticalAlignment = Alignment.CenterVertically) {
-                        val badge = if (p.external.size > 1) "Ext ${i + 1}" else "Ext"
+                        val badge = if (p.info.external.size > 1) "Ext ${i + 1}" else "Ext"
                         SlotTile(s, badge, Modifier.width(64.dp))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            if (p.external.size > 1) {
+                            if (p.info.external.size > 1) {
                                 val side = if (i == 0) "Left / Main" else "Right / Aux"
                                 T("External Spool ${i + 1} ($side)", 12.sp, C.Sub)
                             }

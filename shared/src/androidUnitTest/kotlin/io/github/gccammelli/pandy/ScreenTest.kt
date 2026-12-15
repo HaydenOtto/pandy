@@ -1609,6 +1609,10 @@ class ScreenTest {
         Repo.state.value=st.copy(printers=listOf(p))
         assertEquals(setOf(255), p.loadedTrayIds())
         assertEquals(255, p.unmatchedFallbackTray()) // the one holder reporting, not the silent Ext 1
+        assertEquals(listOf("Ext 2"), p.visibleExternalSpools().map { (holder, _) -> p.externalBadge(holder) }) // Devices names it Ext 2 too
+        val active=Entity(ext2.id,"PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FF8000","active":"true"}""").jsonObject)
+        assertEquals("Ext 2", Printer(p.info,snapshot+(ext2.id to active)).activeSpool()?.first)
+        assertEquals(-1, Printer(p.info,snapshot).unmatchedFallbackTray()) // neither holder reporting: no guess between two
         prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FF8000"]}""".toByteArray())))
         compose.onNodeWithText("Next").performClick()
         compose.waitForIdle()
