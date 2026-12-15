@@ -126,6 +126,9 @@ class LayerEdgeTest {
         assertEquals(LayerHeights.UNIFORM, read(LayerFiles.PANDY to """{"objects":[{"id":1,"uniform":true}]}"""))
         assertEquals(LayerHeights(Adaptive(0.5, 0, true)), read(LayerFiles.PANDY to """{"objects":[{"id":1,"adaptive":{"quality":{},"keep_min":true},"ranges":[5,{"from":1}],"imported":[0,0.2,1,0.2]}]}"""))
         assertEquals(LayerHeights.UNIFORM, read(LayerFiles.PANDY to """{"objects":[{"id":1,"imported":{"a":1}}]}"""))
+        // A NaN quality falls back to the default instead of failing the whole file.
+        assertEquals(LayerHeights(Adaptive(0.5), listOf(HeightRange(1.0, 2.0, 0.1))),
+            read(LayerFiles.PANDY to """{"objects":[{"id":1,"adaptive":{"quality":"NaN","smoothing":"Infinity"},"ranges":[{"from":"NaN","to":1,"height":0.1},{"from":1,"to":2,"height":0.1}]}]}"""))
         // Ranges: ids that aren't numbers, missing bounds, empty or zero heights and objects with nothing usable.
         val xml = """<objects><object id="x"><range min_z="0" max_z="1"><option opt_key="layer_height">0.1</option></range></object>
             <object id="1"><range max_z="1"><option opt_key="layer_height">0.1</option></range><range min_z="2" max_z="1"><option opt_key="layer_height">0.1</option></range>
@@ -219,6 +222,9 @@ class LayerStudioEdgeTest {
         val s = Studio(host(files), this); s.load().join()
         assertEquals(0.1, s.layerLimits()!!.min); assertEquals(0.25, s.layerLimits()!!.max)
         s.set("initial_layer_print_height", Setting.One("0")); assertEquals(0.2, s.layerLimits()!!.first, "a zero first layer: the layer height")
+        s.set("initial_layer_print_height", Setting.One("0.3")); s.set("layer_height", Setting.One("0.12")); s.set("raft_layers", Setting.One("2"))
+        assertEquals(0.12, s.layerLimits()!!.first, "over a raft the object starts with a normal layer, as both engines do")
+        s.set("raft_layers", Setting.One("0")); assertEquals(0.3, s.layerLimits()!!.first)
         s.set("layer_height", Setting.One("0")); assertNull(s.layerLimits())
         s.addSample("cube", Shapes.box(5f, 5f, 5f))
         assertNull(s.layerPlan(), "uniform objects without limits: nothing to plan")

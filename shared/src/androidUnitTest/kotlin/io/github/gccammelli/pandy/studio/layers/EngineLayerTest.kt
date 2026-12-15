@@ -295,6 +295,23 @@ abstract class EngineLayerTest(private val engineId: String, env: String) {
         assertTrue(LayerPlanner.verify(g.map { it.z }, plan, raft = false).isNotEmpty(), "the app's G-code check sees it")
     }
 
+    @Test fun overARaftTheEngineKeepsTheProfile() {
+        // Both engines start an object over a raft with a normal layer; OrcaSlicer replaces a profile that doesn't.
+        val (s, _) = studio()
+        s.set("raft_layers", Setting.One("2")); s.set("layer_height", Setting.One("0.12")); s.set("initial_layer_print_height", Setting.One("0.2"))
+        s.set("support_type", Setting.One("normal(auto)")) // OrcaSlicer defaults to organic trees, which refuse variable layers
+        s.add("ball", LayerShapes.sphere(10f), LayerHeights(Adaptive(1.0)), 128f, 128f)
+        val plan = s.layerPlan()!!; assertTrue(plan.errors.isEmpty(), plan.errors.toString())
+        assertEquals(0.12, plan.objects[0].plan.heights[0])
+        val done = s.sliceNow() as? SliceState.Done ?: fail("slice: ${s.state}")
+        val g = layers(gcode(done.run))
+        // The object's layers are the last ones, above the raft: the same thicknesses, in order.
+        val own = plan.objects[0].plan.heights.toList()
+        val printed = g.takeLast(own.size).map { it.height }
+        for (i in 1 until own.size) assertEquals(own[i], printed[i], 2e-3, "layer $i over the raft")
+        assertTrue(g.size > own.size, "raft layers below")
+    }
+
     @Test fun organicTreeSupportsAreRefusedBeforeSlicing() {
         val (s, _) = studio()
         s.add("ball", LayerShapes.sphere(10f), LayerHeights(Adaptive(1.0)), 128f, 128f)

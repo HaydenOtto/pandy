@@ -402,7 +402,10 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
         fun numbers(s: Setting?) = when (s) { is Setting.Many -> s.values; is Setting.One -> listOf(s.value); null -> emptyList() }
             .mapNotNull { it.trim().toDoubleOrNull() }
         val layer = option("layer_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
-        val first = option("initial_layer_print_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: layer
+        // Over a raft, both engines start the object with a normal layer (Slicing.cpp: first_object_layer_height =
+        // layer_height), and OrcaSlicer replaces a profile that starts otherwise.
+        val raft = (option("raft_layers")?.toIntOrNull() ?: 0) > 0
+        val first = if (raft) layer else option("initial_layer_print_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: layer
         return LayerLimits.of(numbers(p["nozzle_diameter"]), numbers(p["min_layer_height"]), numbers(p["max_layer_height"]), layer, first)
     }
 

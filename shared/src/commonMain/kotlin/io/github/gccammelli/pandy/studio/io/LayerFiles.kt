@@ -76,8 +76,8 @@ object LayerFiles {
         l.imported?.let { put("imported", JsonArray(it.map(::JsonPrimitive))) }
     }
 
-    /** A number in [o] at [key]: null when missing or not a number. */
-    private fun number(o: JsonObject, key: String): Double? = (o[key] as? JsonPrimitive)?.content?.toDoubleOrNull()
+    /** A finite number in [o] at [key]: null when missing, not a number, NaN or infinite. */
+    private fun number(o: JsonObject, key: String): Double? = (o[key] as? JsonPrimitive)?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     /** Numbers of a JSON array, or null when it isn't one or any item isn't a number. */
     private fun numbers(e: kotlinx.serialization.json.JsonElement?): List<Double>? =
