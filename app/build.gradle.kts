@@ -13,8 +13,8 @@ android {
         manifestPlaceholders["slicerPackage"] = "io.github.gccammelli.pandy.slicer" + if (providers.gradleProperty("pandy.testbed").isPresent) ".testbed" else ""
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "1.5.3"
+        versionCode = 47
+        versionName = "1.5.4"
     }
 
     buildTypes {
