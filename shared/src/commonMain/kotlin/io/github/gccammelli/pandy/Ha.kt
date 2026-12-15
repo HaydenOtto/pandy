@@ -147,17 +147,17 @@ class HaHttp(url: String, private val token: String) : HaBackend {
  * dropped connection doesn't leave the app on Home Assistant (or offline, if that is unreachable) until restarted.
  *
  * The two backends name the printer's entities differently, and the app sends commands with the entity IDs of the
- * registry and stream it is reading. So the switch back happens only between live sessions: the fallback's stream ends
- * after [retryMs], and the caller (Repo) re-reads the registry, now from the primary, before sending more commands.
- * Until then every call keeps going to the fallback.
+ * registry it last read. So the switch back happens only where a new session starts, at the next registry read: the
+ * fallback's stream ends after [retryMs] so that read comes, and until it does every call keeps going to the fallback,
+ * whose IDs the app still holds. A failing fallback (Home Assistant down too) reaches the same read through Repo's retry.
  */
 internal class PreferPrimaryBackend(
     private val primary: HaBackend,
     private val fallback: HaBackend,
     private val retryMs: Long = 60_000,
 ) : HaBackend {
-    private var fellBackAt = 0L
-    private var onFallback = false
+    @kotlin.concurrent.Volatile private var fellBackAt = 0L
+    @kotlin.concurrent.Volatile private var onFallback = false
     internal val usingPrimary get() = !onFallback
     override val base get() = if (onFallback) fallback.base else primary.base
 
@@ -165,8 +165,8 @@ internal class PreferPrimaryBackend(
 
     private fun useFallback() {
         if (onFallback) return
+        fellBackAt = now() // before the flag, so whoever sees the flag sees this fall back's time
         onFallback = true
-        fellBackAt = now()
         (primary as? DirectPrinter)?.stop()
     }
 
@@ -190,17 +190,18 @@ internal class PreferPrimaryBackend(
 
     override suspend fun get(path: String) = read { get(path) }
     override suspend fun bytes(path: String) = read { bytes(path) }
-    override suspend fun ws(commands: List<JsonObject>): List<JsonElement?> = read { ws(commands) }
+    override suspend fun ws(commands: List<JsonObject>): List<JsonElement?> {
+        // Reading the entity registry starts a new session (Repo then streams and acts with these IDs): the one place
+        // the primary gets its next try.
+        if (onFallback && now() - fellBackAt >= retryMs && commands.any { it.s("type") == "config/entity_registry/list" }) onFallback = false
+        return read { ws(commands) }
+    }
 
     override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) {
         if (onFallback) {
-            // End the fallback session once the primary is due another try; the caller then re-reads the registry from it.
+            // End the fallback session once the primary is due another try, so the caller re-reads the registry.
             val left = (retryMs - (now() - fellBackAt)).coerceAtLeast(0)
-            try {
-                if (left > 0) withTimeoutOrNull(left) { fallback.stream(subscribe, onEvent) }
-            } finally {
-                if (now() - fellBackAt >= retryMs) onFallback = false
-            }
+            if (left > 0) withTimeoutOrNull(left) { fallback.stream(subscribe, onEvent) }
             return
         }
         try {

@@ -54,11 +54,52 @@ class FallbackEntityIdsTest {
             assertEquals(2, haPosts.size, "still Home Assistant's IDs, so still Home Assistant")
             assertTrue(link.sent.none { it.o("print")?.s("param")?.startsWith("M140") == true })
             withTimeout(5_000) { both.stream(subscribe) {} } // the fallback session ends so the printer gets another try
-            assertTrue(both.usingPrimary)
+            both.setNumber(haBed, 66.0) // before the registry is re-read the app still holds Home Assistant's IDs
+            assertEquals(3, haPosts.size)
+            assertFalse(both.usingPrimary)
             val directBed = both.printers().single().ids["number.target_bed_temperature"]!! // registry re-read from the printer
             both.setNumber(directBed, 70.0)
+            assertTrue(both.usingPrimary)
             assertEquals("M140 S70\n", link.sent.last().o("print")!!.s("param"))
-            assertEquals(2, haPosts.size)
+            assertEquals(3, haPosts.size)
+        } finally { direct.stop() }
+    }
+
+    @Test fun theFallbackSessionEndsOnTimeWhileItsStreamIsLive() = runBlocking<Unit> {
+        val link = Link("""{"print":{"command":"push_status","gcode_state":"IDLE"}}""")
+        val direct = DirectPrinter(LanConfig("192.0.2.1", "TEST123", "test-code", "X1C"), true, { link })
+        val down = object : HaBackend by direct { override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) = throw ApiException("dropped") }
+        val endless = object : HaBackend by FakeHomeAssistant() { override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) = awaitCancellation() }
+        val both = PreferPrimaryBackend(down, endless, retryMs = 200)
+        try {
+            runCatching { both.stream(buildJsonObject { put("type", "subscribe_entities") }) {} }
+            withTimeout(5_000) { both.stream(buildJsonObject { put("type", "subscribe_entities") }) {} } // returns at the retry time
+            assertFalse(both.usingPrimary) // until the next registry read
+        } finally { direct.stop() }
+    }
+
+    @Test fun aDeadFallbackStillHandsBackToThePrinterAtTheNextRegistryRead() = runBlocking<Unit> {
+        val link = Link("""{"print":{"command":"push_status","gcode_state":"IDLE","bed_target_temper":0}}""")
+        val direct = DirectPrinter(LanConfig("192.0.2.1", "TEST123", "test-code", "X1C"), true, { link })
+        var dropOnce = true
+        val primary = object : HaBackend by direct {
+            override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) {
+                if (dropOnce) { dropOnce = false; throw ApiException("dropped") }
+                direct.stream(subscribe, onEvent)
+            }
+        }
+        val dead = object : HaBackend by FakeHomeAssistant() {
+            override suspend fun ws(commands: List<JsonObject>) = throw ApiException("Home Assistant is down")
+        }
+        val both = PreferPrimaryBackend(primary, dead, retryMs = 100)
+        try {
+            runCatching { both.stream(buildJsonObject { put("type", "subscribe_entities") }) {} }
+            assertTrue(runCatching { both.printers() }.isFailure) // Repo's retry hits the dead fallback
+            delay(150)
+            val bed = both.printers().single().ids["number.target_bed_temperature"]!! // retry time passed: the printer
+            assertTrue(both.usingPrimary)
+            both.setNumber(bed, 40.0)
+            assertEquals("M140 S40\n", link.sent.last().o("print")!!.s("param"))
         } finally { direct.stop() }
     }
 

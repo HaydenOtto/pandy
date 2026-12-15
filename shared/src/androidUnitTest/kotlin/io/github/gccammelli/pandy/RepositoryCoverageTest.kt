@@ -246,6 +246,8 @@ class RepositoryCoverageTest {
             retrying.post("/api/services/x/y", "{}"); assertEquals(1, primaryCalls) // retry due, but the session is still Home Assistant's
             assertFalse(retrying.usingPrimary)
             kotlinx.coroutines.withTimeout(5_000) { retrying.stream(buildJsonObject { put("type", "subscribe_entities") }) {} } // the fallback stream ends
+            retrying.post("/api/services/x/y", "{}"); assertEquals(1, primaryCalls) // no registry read yet: still Home Assistant's IDs
+            retrying.printers() // the next session's registry read
             assertTrue(retrying.usingPrimary); retrying.post("/api/services/x/y", "{}"); assertEquals(2, primaryCalls)
         } finally { Repo.logout(); Dispatchers.resetMain() }
     }
