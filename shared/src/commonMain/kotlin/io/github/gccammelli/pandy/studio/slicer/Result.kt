@@ -50,3 +50,16 @@ object Safety {
         return out.distinct()
     }
 }
+
+/** NozzleVolumeType's numbers in both engines' PrintConfig.hpp, as slice_info.config writes them. */
+private val VOLUME_TYPE_NAMES = mapOf("0" to "Standard", "1" to "High Flow", "3" to "TPU High Flow", "5" to "E3D High Flow")
+
+/**
+ * The nozzle flow types a sliced file tells the printer it is for (Metadata/slice_info.config's `nozzle_volume_type`,
+ * one number per extruder, left first), or null when it doesn't say. A number Pandy doesn't know reads as itself.
+ */
+fun slicedNozzleVolumeTypes(files: Map<String, ByteArray>): List<String>? {
+    val xml = files["Metadata/slice_info.config"]?.decodeToString() ?: return null
+    val value = Regex("""key="nozzle_volume_type"\s+value="([^"]*)"""").find(xml)?.groupValues?.get(1)?.trim() ?: return null
+    return value.split(' ', ',').filter { it.isNotEmpty() }.map { VOLUME_TYPE_NAMES[it] ?: it }.ifEmpty { null }
+}

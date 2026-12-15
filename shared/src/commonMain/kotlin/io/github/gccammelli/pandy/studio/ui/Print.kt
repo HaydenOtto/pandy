@@ -30,6 +30,7 @@ import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.STANDARD_FLOW
 import io.github.gccammelli.pandy.nozzleFlowLabel
+import io.github.gccammelli.pandy.nozzleFlowType
 import io.github.gccammelli.pandy.nozzleVolumeTypes
 import io.github.gccammelli.pandy.Printer
 import io.github.gccammelli.pandy.Repo
@@ -69,7 +70,11 @@ fun studioPrintBlock(print: StudioPrint, p: Printer): String? {
 internal fun nozzleFlowBlock(print: StudioPrint, p: Printer): String? {
     val now = nozzleVolumeTypes(p)
     val sliced = print.nozzleVolumeTypes
-    if (now == null) return if (sliced == null) null else "Pandy doesn't know yet which nozzles ${p.name} has. Try again in a moment."
+    if (now == null) {
+        // A Standard plate goes as before, unless the nozzle that did report isn't Standard: then the printer would refuse it.
+        val known = if (p.model.uppercase().startsWith("H2C")) emptyList() else listOf("sensor.nozzle_type", "sensor.left_nozzle_type", "sensor.right_nozzle_type").mapNotNull { nozzleFlowType(p.state(it)) }
+        return if (sliced == null && known.all { it == STANDARD_FLOW }) null else "Pandy doesn't know yet which nozzles ${p.name} has. Try again in a moment."
+    }
     if ((sliced ?: List(now.size) { STANDARD_FLOW }) == now) return null
     return "This plate was sliced for ${nozzleFlowLabel(sliced) ?: STANDARD_FLOW} nozzles, and ${p.name} has " +
         "${nozzleFlowLabel(now) ?: STANDARD_FLOW} nozzles. Slice it again in Studio."

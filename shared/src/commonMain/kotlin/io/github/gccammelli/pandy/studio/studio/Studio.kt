@@ -65,8 +65,9 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
     var engines by mutableStateOf<List<io.github.gccammelli.pandy.studio.slicer.EngineChoice>>(emptyList()); private set
     var loading by mutableStateOf(false); private set
     private var sliceJob: Job? = null
-    /** The connected printer's preset and the flow type of each of its nozzles (left first), as it reports them. */
-    private var connected by mutableStateOf<Pair<String, List<String>?>?>(null)
+    /** The connected printer (its serial), its preset and the flow type of each of its nozzles (left first), as it reports them. */
+    private data class Connected(val printer: String?, val preset: String, val types: List<String>?)
+    private var connected by mutableStateOf<Connected?>(null)
     /** The host the tab started with keeps the engine choice, whichever engine's settings are in use. */
     private val root = platform
     private var restored = false
@@ -186,11 +187,12 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
      * The printer Pandy is connected to: its preset ([io.github.gccammelli.pandy.printerPreset]) and nozzle flow types
      * ([io.github.gccammelli.pandy.nozzleVolumeTypes], null when not reported). A plate for that preset is sliced for those nozzles.
      */
-    fun setConnectedNozzles(preset: String?, types: List<String>?) {
+    fun setConnectedNozzles(preset: String?, types: List<String>?, printer: String? = null) {
         // A printer that stops reporting (offline, reconnecting) keeps its last nozzles: the slice isn't thrown away for it.
-        if (types == null && preset != null && connected?.first == preset) return
+        // Another printer of the same model doesn't inherit them.
+        if (types == null && preset != null && connected?.let { it.preset == preset && it.printer == printer } == true) return
         val before = nozzleVolumeTypes()
-        connected = preset?.let { it to types }
+        connected = preset?.let { Connected(printer, it, types) }
         if (nozzleVolumeTypes() != before) invalidate()
     }
 
@@ -199,7 +201,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
      * nozzle that isn't Standard. Null slices for Standard nozzles, as before the slicer knew about them.
      */
     fun nozzleVolumeTypes(): List<String>? {
-        val (preset, types) = connected ?: return null
+        val (_, preset, types) = connected ?: return null
         val p = printer?.takeIf { it.name == preset } ?: return null
         if (types == null || types.all { it == io.github.gccammelli.pandy.STANDARD_FLOW }) return null
         return types.takeIf { it.size == ((p["nozzle_diameter"] as? Setting.Many)?.values?.size ?: 1) }
@@ -216,7 +218,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             val supported = variants.getOrNull(i)?.split(',')?.map { it.trim() }.orEmpty()
             if (t != io.github.gccammelli.pandy.STANDARD_FLOW && "${kinds.getOrNull(i) ?: "Direct Drive"} $t" !in supported) {
                 val side = if (types.size > 1) (if (i == 0) " left" else " right") else ""
-                return "${p.name.removePrefix("Bambu Lab ")} has no slicer settings for a $t nozzle (the$side nozzle the printer reports). Fit a nozzle the profile supports."
+                return "${p.name.removePrefix("Bambu Lab ")} has no slicer settings for ${if (t[0] in "AEIOU") "an" else "a"} $t nozzle (the$side nozzle the printer reports). Fit a nozzle the profile supports."
             }
         }
         return null
@@ -394,20 +396,29 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
                 return@launch
             }
             state = SliceState.Running("Loading preview", 1f)
-            val (model, warnings) = withContext(Dispatchers.Default) {
-                val text = Zip.read(run.sliced!!)["Metadata/plate_1.gcode"]?.decodeToString() ?: ""
-                GcodeParser.parse(text) to Safety.problems(text)
+            val (model, warnings, sliced) = withContext(Dispatchers.Default) {
+                val files = Zip.read(run.sliced!!)
+                val text = files["Metadata/plate_1.gcode"]?.decodeToString() ?: ""
+                Triple(GcodeParser.parse(text), Safety.problems(text), io.github.gccammelli.pandy.studio.slicer.slicedNozzleVolumeTypes(files))
+            }
+            // What the file tells the printer, not what was asked: a plugin that dropped the types would slice for Standard.
+            val flow = sliced?.takeIf { t -> t.any { it != io.github.gccammelli.pandy.STANDARD_FLOW } }
+            if (job.nozzleVolumeTypes != null && flow != job.nozzleVolumeTypes) {
+                state = SliceState.Failed(slicedForOtherNozzles(job.nozzleVolumeTypes!!)); return@launch
             }
             scene.preview = model
             scene.layerLow = 1; scene.layerHigh = model.layers.size
             scene.mode = ViewMode.PREVIEW
-            state = SliceState.Done(run, model, warnings, job.nozzleVolumeTypes)
+            state = SliceState.Done(run, model, warnings, flow)
         }
     }
 
     fun cancel() { sliceJob?.cancel(); state = SliceState.Idle }
 
     companion object {
+        fun slicedForOtherNozzles(types: List<String>) = "The slicer didn't slice this plate for your printer's " +
+            "${io.github.gccammelli.pandy.nozzleFlowLabel(types) ?: "High Flow"} nozzles. Update the Pandy slicer plugin and slice again."
+
         /** What a plugin that predates nozzle flow types means when it refuses a job for [types]. */
         fun oldPluginNozzles(types: List<String>) = "Your printer has ${io.github.gccammelli.pandy.nozzleFlowLabel(types) ?: "High Flow"} " +
             "nozzles, and this version of the Pandy slicer plugin only slices for Standard ones. Update the Pandy slicer plugin and slice again."

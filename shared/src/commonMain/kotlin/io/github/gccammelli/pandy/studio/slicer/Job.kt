@@ -102,7 +102,7 @@ data class SliceJob(
     override fun equals(other: Any?) = other is SliceJob && other.model3mf.contentEquals(model3mf) && other.printer == printer &&
         other.process == process && other.filaments == filaments && other.processOverrides == processOverrides &&
         other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes
-    override fun hashCode() = model3mf.contentHashCode() * 31 + printer.hashCode()
+    override fun hashCode() = (model3mf.contentHashCode() * 31 + printer.hashCode()) * 31 + nozzleVolumeTypes.hashCode()
 
     companion object {
         const val OUTPUT = "out.gcode.3mf"

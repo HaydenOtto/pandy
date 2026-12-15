@@ -244,7 +244,7 @@ fun StudioTab(p: Printer) {
     val studio = remember { StudioSession.start(host, preset) }
     // Slices for the connected printer's nozzles: a High Flow nozzle needs a plate sliced for it, or the printer refuses it.
     val flow = io.github.gccammelli.pandy.nozzleVolumeTypes(p)
-    LaunchedEffect(studio, preset, flow) { studio.setConnectedNozzles(preset, flow) }
+    LaunchedEffect(studio, preset, flow, p.serial) { studio.setConnectedNozzles(preset, flow, p.serial) }
     val nav = StudioSession.nav
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }
     CompositionLocalProvider(LocalPlatform provides host) {

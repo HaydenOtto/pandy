@@ -406,6 +406,9 @@ class StudioIntegrationTest {
         // Fail closed: a plate for High Flow waits for the printer to say; a Standard one is sent as before Pandy read the nozzles.
         assertEquals("Pandy doesn't know yet which nozzles $name has. Try again in a moment.", studioPrintBlock(hf, x2d("high_flow_hardened_steel", null)))
         assertNull(studioPrintBlock(standard, x2d(null, null)))
+        assertNull(studioPrintBlock(standard, x2d("hardened_steel", null)))
+        assertEquals("Pandy doesn't know yet which nozzles $name has. Try again in a moment.", studioPrintBlock(standard, x2d("high_flow_hardened_steel", null)),
+            "the nozzle that reported is High Flow: the printer would refuse a Standard plate")
         assertNull(studioPrintBlock(plate(pla), printer("X1C", "sensor.nozzle_type" to "unknown")))
         assertNull(studioPrintBlock(plate(pla), printer()), "the demo X1C's hardened steel nozzle")
     }

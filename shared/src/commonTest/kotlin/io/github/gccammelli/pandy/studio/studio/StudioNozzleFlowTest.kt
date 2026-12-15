@@ -40,11 +40,17 @@ class StudioNozzleFlowTest {
     private val gcode = "; total layer number: 1\nM83\n; CHANGE_LAYER\n; Z_HEIGHT: 0.2\n; FEATURE: Outer wall\nG1 X1 Y0 Z0.2 E0.5\n"
     private val jobs = mutableListOf<SliceJob>()
     private var fail: String? = null
+    /** A plugin that takes the field but slices for Standard nozzles anyway. */
+    private var ignoreTypes = false
     private val host = object : Platform by StudioTestHost(profiles) {
         override suspend fun slice(job: SliceJob, onLog: (String) -> Unit): SliceRun {
             jobs += job
             fail?.let { throw IllegalStateException(it) }
-            return SliceRun(SliceOutcome(0, "Success."), 0, Zip.write(listOf("Metadata/plate_1.gcode" to gcode.encodeToByteArray())), 1, emptyList(), null)
+            val numbers = mapOf("Standard" to 0, "High Flow" to 1, "TPU High Flow" to 3, "E3D High Flow" to 5)
+            val types = job.nozzleVolumeTypes?.takeUnless { ignoreTypes } ?: listOf("Standard", "Standard")
+            val info = """<config><plate><metadata key="index" value="1"/><metadata key="nozzle_volume_type" value="${types.joinToString(" ") { numbers.getValue(it).toString() }}"/></plate></config>"""
+            return SliceRun(SliceOutcome(0, "Success."), 0, Zip.write(listOf("Metadata/plate_1.gcode" to gcode.encodeToByteArray(),
+                "Metadata/slice_info.config" to info.encodeToByteArray())), 1, emptyList(), null)
         }
     }
 
@@ -105,12 +111,33 @@ class StudioNozzleFlowTest {
 
     @Test fun aNozzleTheProfileHasNoSettingsForIsRefusedBeforeSlicing() = studio {
         setConnectedNozzles(x2d, listOf("Standard", "E3D High Flow")) // the right extruder's list has no E3D variant
-        assertEquals(SliceState.Failed("X2D 0.4 nozzle has no slicer settings for a E3D High Flow nozzle (the right nozzle the printer reports). " +
+        assertEquals(SliceState.Failed("X2D 0.4 nozzle has no slicer settings for an E3D High Flow nozzle (the right nozzle the printer reports). " +
             "Fit a nozzle the profile supports."), sliced())
         assertTrue(jobs.isEmpty())
         setConnectedNozzles(x2d, listOf("E3D High Flow", "Standard"))
         assertNull(nozzleProblem())
         assertIs<SliceState.Done>(sliced())
+    }
+
+    @Test fun theSlicedFileIsCheckedNotJustTheRequest() = studio {
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
+        ignoreTypes = true
+        assertEquals(SliceState.Failed("The slicer didn't slice this plate for your printer's High Flow nozzles. Update the Pandy slicer plugin and slice again."), sliced())
+        ignoreTypes = false
+        assertEquals(listOf("High Flow", "High Flow"), assertIs<SliceState.Done>(sliced()).nozzleVolumeTypes)
+        assertEquals(listOf("High Flow", "Standard"), io.github.gccammelli.pandy.studio.slicer.slicedNozzleVolumeTypes(mapOf("Metadata/slice_info.config" to
+            """<metadata key="nozzle_volume_type" value="1 0"/>""".encodeToByteArray())))
+        assertEquals(listOf("TPU High Flow", "7"), io.github.gccammelli.pandy.studio.slicer.slicedNozzleVolumeTypes(mapOf("Metadata/slice_info.config" to
+            """<metadata key="nozzle_volume_type" value="3 7"/>""".encodeToByteArray())))
+        assertNull(io.github.gccammelli.pandy.studio.slicer.slicedNozzleVolumeTypes(emptyMap()))
+    }
+
+    @Test fun anotherPrinterOfTheSameModelDoesNotInheritTheNozzles() = studio {
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"), "A")
+        setConnectedNozzles(x2d, null, "A")
+        assertEquals(listOf("High Flow", "High Flow"), nozzleVolumeTypes(), "A went quiet: its nozzles stay")
+        setConnectedNozzles(x2d, null, "B")
+        assertNull(nozzleVolumeTypes(), "B hasn't said")
     }
 
     @Test fun aPluginThatPredatesFlowTypesAsksForAnUpdate() = studio {
