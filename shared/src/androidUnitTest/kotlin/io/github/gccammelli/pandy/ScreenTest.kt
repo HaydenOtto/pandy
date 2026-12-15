@@ -1578,15 +1578,53 @@ class ScreenTest {
     }
 
     @Test fun anEmptyFirstExternalSpoolDoesNotBorrowTheSecondOnesColour() {
-        // No AMS, Ext 1 empty, orange ABS on Ext 2, a PLA model: nothing matches, so the card falls back to Ext 1, which is empty.
+        // No AMS, Ext 1 empty, orange ABS on Ext 2, a PLA model: nothing matches.
         twoExternalSpools(Entity("sensor.test_ext1","Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject),
             Entity("sensor.test_ext2","ABS",json.parseToJsonElement("""{"type":"ABS","color":"#FF8000","name":"Orange ABS"}""").jsonObject))
         prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FFFFFF"]}""".toByteArray())))
         compose.onNodeWithText("Next").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Ext 1").assertExists()
+        // Nothing matches and there are two holders: no holder is guessed (it used to fall back to the empty Ext 1, tray 254).
+        compose.onNodeWithText("--").assertExists()
         compose.onNodeWithContentDescription("No spool chosen").assertExists()
         compose.onNodeWithContentDescription("Loaded spool #FF8000").assertDoesNotExist()
+        assertEquals(-1, Repo.state.value.printers.orEmpty().single().unmatchedFallbackTray())
+    }
+
+    @Test fun aSingleExternalHolderStillTakesAnUnmatchedFilament() {
+        // An A1-style printer, no AMS, one holder whose filament is not set: printing from it (254) stays the fallback.
+        val id="sensor.test_external_spool"
+        val p=Printer(printer.info.copy(ams=emptyList(),external=listOf(id)),snapshot+(id to Entity(id,"Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject)))
+        assertEquals(254, p.unmatchedFallbackTray())
+    }
+
+    @Test fun aSecondExternalSpoolKeepsItsTrayWhenTheFirstHasNoState() {
+        // Ext 1's state has not arrived (HA restart, reconnect): Ext 2 must stay tray 255, not slide into Ext 1's place.
+        val ext2=Entity("sensor.test_ext2","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FF8000","name":"Orange PLA"}""").jsonObject)
+        val p=Printer(printer.info.copy(ams=emptyList(),external=listOf("sensor.test_ext1",ext2.id)),snapshot+(ext2.id to ext2))
+        Repo.state.value=st.copy(printers=listOf(p))
+        assertEquals(setOf(255), p.loadedTrayIds())
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FF8000"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ext 2").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FF8000").assertExists()
+    }
+
+    @Test fun theSecondExternalSpoolCanBePickedAndShowsItsOwnColour() {
+        val p=twoExternalSpools(Entity("sensor.test_ext1","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FFFFFF","name":"White PLA"}""").jsonObject),
+            Entity("sensor.test_ext2","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FF8000","name":"Orange PLA"}""").jsonObject))
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FFFFFF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ext 1").performScrollTo().performClick()
+        compose.onNodeWithText("External spool 2").performClick()
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitForIdle()
+        assertEquals(255, Repo.filamentPreset(p.serial)[filamentKey("PLA","#FFFFFF")])
+        compose.onNodeWithText("Ext 2").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FF8000").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
     }
 
     @Test fun thePickerListsOnlyLoadedExternalSpools() {

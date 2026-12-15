@@ -242,6 +242,10 @@ fun ReprintSheet(p: Printer, f: CachedFile, close: () -> Unit) {
                     T("→", 13.sp, C.Sub); Spacer(Modifier.width(8.dp))
                     val t = map?.getOrNull(i)
                     if (t == null || t == 254) T("External spool", 13.sp, C.Sub)
+                    else if (t == 255) { // the second external holder has no AMS tray to look up
+                        SpoolDot(Color(p.external.getOrNull(1)?.takeIf { it.known }?.color ?: 0xFFDDDDDD))
+                        Spacer(Modifier.width(8.dp)); T("Ext 2 ${p.external.getOrNull(1)?.takeIf { it.known }?.type.orEmpty()}", 13.sp)
+                    }
                     else {
                         val match = p.ams.asSequence().mapNotNull { (a, spools) -> a.slotForTrayId(t)?.let { a to spools.getOrNull(it) } }.firstOrNull()
                         val a = match?.first

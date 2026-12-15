@@ -102,7 +102,9 @@ class PrintersFromTest {
         assertTrue(printer("on", lan = "off").controlBlocked)                    // Developer Mode off
         assertTrue(printer("on", hybrid = "on").controlBlocked)                  // hybrid mode blocks control
         assertFalse(printer("on", hybrid = "off").controlBlocked)
-        assertEquals(1, printer("on").external.size) // a spool id without a state is skipped
+        // A holder without a state keeps its place as an empty spool, so the holders after it keep their tray ids.
+        assertEquals(2, printer("on").external.size)
+        assertFalse(printer("on").external[1].known)
     }
 
     @Test fun dualNozzleEntitiesAreMappedCorrectly() {

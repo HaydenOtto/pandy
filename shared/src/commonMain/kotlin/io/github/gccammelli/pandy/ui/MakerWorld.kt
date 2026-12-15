@@ -85,6 +85,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.gccammelli.pandy.uploadPrint
 import io.github.gccammelli.pandy.isSingleSlot
+import io.github.gccammelli.pandy.unmatchedFallbackTray
 import io.github.gccammelli.pandy.readPreviewMeshes
 import io.github.gccammelli.pandy.readProject
 import io.github.gccammelli.pandy.shortModel
@@ -359,7 +360,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
                     val valid = livePrinter.loadedTrayIds()
                     // A plain model prints in the spool the user picked; a project's filaments are matched to the loaded ones.
                     val chosen = if (plainSpool != null) listOf(plainSpool.first.takeIf { !phone || it in valid || livePrinter.ams.isEmpty() } ?: -1) else sliced.filaments.mapIndexed { i, filament ->
-                        (if (selectedPresets) manualMapping[filamentKey(filament["type"].orEmpty(), filament["color"].orEmpty())]?.takeIf { slot -> slot in valid } else null) ?: auto?.getOrNull(i) ?: if (livePrinter.ams.isEmpty()) 254 else -1
+                        (if (selectedPresets) manualMapping[filamentKey(filament["type"].orEmpty(), filament["color"].orEmpty())]?.takeIf { slot -> slot in valid } else null) ?: auto?.getOrNull(i) ?: livePrinter.unmatchedFallbackTray()
                     }
                     if (chosen.any { it < 0 }) throw ApiException("Load a matching filament before printing")
                     if (chosen.isEmpty()) null else List(ids.maxOrNull() ?: 0) { slot ->
@@ -393,7 +394,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
     val auto = autoMapping(p, pr.filaments.mapIndexed { i, (type, colour) -> mapOf("id" to "${i + 1}", "type" to type, "color" to colour) })
     val validSlots = p.loadedTrayIds()
     val manualReady = presets && pr.filaments.isNotEmpty() && pr.filaments.all { (type, colour) -> manualMapping[filamentKey(type, colour)] in validSlots }
-    val mappingReady = pr.filaments.isEmpty() || auto != null || p.ams.isEmpty() || manualReady
+    val mappingReady = pr.filaments.isEmpty() || auto != null || p.unmatchedFallbackTray() >= 0 || manualReady
     val setupNote = when {
         !p.online -> "${p.name} is offline."
         p.controlBlocked -> io.github.gccammelli.pandy.CONTROL_BLOCKED
@@ -562,7 +563,7 @@ private fun PrepareView(
                 }
             } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 project.filaments.forEachIndexed { i, (type, colour) ->
-                val slot = (if (presets) manualMapping[filamentKey(type, colour)]?.takeIf { it in p.loadedTrayIds() } else null) ?: auto?.getOrNull(i) ?: if (p.ams.isEmpty()) 254 else -1
+                val slot = (if (presets) manualMapping[filamentKey(type, colour)]?.takeIf { it in p.loadedTrayIds() } else null) ?: auto?.getOrNull(i) ?: p.unmatchedFallbackTray()
                     FilamentChip(type, colour, slot, p, editable, selected = false, opensPicker = true) { filament(i) }
                 }
             }

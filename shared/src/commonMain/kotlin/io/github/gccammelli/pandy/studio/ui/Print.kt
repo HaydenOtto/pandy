@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.ApiException
+import io.github.gccammelli.pandy.unmatchedFallbackTray
 import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.STANDARD_FLOW
@@ -95,7 +96,7 @@ fun studioTrays(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool> = 
         val sameType = loaded.filter { it.second.type.equals(f["type"], ignoreCase = true) }
         picked[i]?.takeIf { c -> loaded.any { it.first == c.tray && it.second.type == c.type && it.second.color == c.color } }?.tray
             ?: (sameType.filter { it.first < 254 }.ifEmpty { sameType }).minByOrNull { colorDistance(it.second.color, io.github.gccammelli.pandy.hexColor(f["color"])) }?.first
-            ?: if (p.ams.isEmpty() && print.filaments.size == 1) 254 else -1
+            ?: if (print.filaments.size == 1) p.unmatchedFallbackTray() else -1
     }
 }
 

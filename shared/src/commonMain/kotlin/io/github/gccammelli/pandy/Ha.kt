@@ -476,7 +476,11 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
         val n = if (a.isSingleSlot()) 1 else 4
         a to (1..n).map { slot -> a.trays[slot]?.let { states[it] }?.let { spoolFrom(it, slot) } }
     }
-    val external: List<Spool> get() = info.external.mapIndexedNotNull { i, id -> states[id]?.let { spoolFrom(it, i) } }
+    /** One entry per configured external holder, in holder order (index 0 is tray 254, index 1 tray 255). A holder whose
+     *  state has not arrived stays in place as an empty spool: dropping it would shift Ext 2 into Ext 1's tray id. */
+    val external: List<Spool> get() = info.external.mapIndexed { i, id ->
+        states[id]?.let { spoolFrom(it, i) } ?: Spool(id, i, "Empty", "", 0xFFDDDDDD, emptyList(), -1, false, true, null, null, null)
+    }
     fun amsNum(a: AmsInfo, key: String) = a.ids[key]?.let { states[it] }?.num
     /** An AMS unit's temperature in Celsius, whatever unit Home Assistant displays it in. */
     fun amsTemp(a: AmsInfo) = a.ids["sensor.ams_temp"]?.let { states[it] }?.celsius
@@ -820,6 +824,10 @@ fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty()
 fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->
     spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) } }
 }.toSet() + external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) else null }
+
+/** The tray a filament prints from when nothing matches it: on a printer with no AMS and a single external holder that
+ *  holder (254), whose filament is often simply not set; otherwise none (-1), so two holders are never guessed between. */
+fun Printer.unmatchedFallbackTray(): Int = if (ams.isEmpty() && external.size <= 1) 254 else -1
 
 fun Printer.externalBadge(index: Int): String = if (external.size > 1) "Ext ${index + 1}" else "Ext"
 fun Printer.externalTitle(index: Int): String =
