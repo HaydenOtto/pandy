@@ -249,9 +249,16 @@ class DirectPrinterTest {
             printer.command("number/set_value","entity_id" to id("target_nozzle_temperature"),"value" to "bad")
             assertEquals("M104 S0\n",link.sent.last().o("print")!!.s("param"))
             val count=link.sent.size
-            printer.command("number/set_value","entity_id" to "missing")
-            printer.command("button/press","entity_id" to "missing")
+            // A control the printer doesn't have is an error, not a silent no-op (or the part fan): it used to hide
+            // temperature changes sent with Home Assistant's entity IDs.
+            for (service in listOf("number/set_value","button/press","fan/turn_on","fan/turn_off","fan/set_percentage"))
+                assertEquals(DirectPrinter.UNKNOWN_CONTROL, assertFailsWith<ApiException>(service) { printer.command(service,"entity_id" to "missing") }.message)
+            // A control the printer has, used with the wrong service, is refused the same way.
+            for (service in listOf("number/set_value","button/press","fan/turn_on"))
+                assertEquals(DirectPrinter.UNKNOWN_CONTROL, assertFailsWith<ApiException>(service) { printer.command(service,"entity_id" to id("chamber_light")) }.message)
             assertEquals(count,link.sent.size)
+            printer.command("fan/turn_on","entity_id" to id("cooling_fan"))
+            assertEquals("M106 P1 S255\n",link.sent.last().o("print")!!.s("param"))
             for ((key,n) in listOf("aux_fan" to 2,"chamber_fan" to 3)) {
                 printer.command("fan/turn_on","entity_id" to id(key))
                 assertEquals("M106 P$n S255\n",link.sent.last().o("print")!!.s("param"))

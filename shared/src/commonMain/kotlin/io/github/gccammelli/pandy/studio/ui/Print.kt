@@ -28,6 +28,11 @@ import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.ApiException
 import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
+import io.github.gccammelli.pandy.STANDARD_FLOW
+import io.github.gccammelli.pandy.nozzleFlowLabel
+import io.github.gccammelli.pandy.nozzleFlowName
+import io.github.gccammelli.pandy.nozzleFlows
+import io.github.gccammelli.pandy.nozzleVolumeTypes
 import io.github.gccammelli.pandy.Printer
 import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.Spool
@@ -54,8 +59,25 @@ fun studioPrintBlock(print: StudioPrint, p: Printer): String? {
         p.state("sensor.nozzle_diameter")?.toDoubleOrNull() == null -> "Pandy doesn't know ${p.name}'s nozzle size yet. Try again in a moment."
         preset != print.printer -> "This plate was sliced for ${print.printer.removePrefix("Bambu Lab ")}, and ${p.name} is a " +
             "${preset.removePrefix("Bambu Lab ")}. Choose that printer in Studio and slice again."
-        else -> null
+        else -> nozzleFlowBlock(print, p)
     }
+}
+
+/**
+ * The printer compares the nozzle flow types a file was sliced for with its nozzles and refuses a mismatch: why this
+ * plate's don't match [p]'s, or null. A plate for High Flow nozzles waits for the printer to say what it has; a plate
+ * for Standard nozzles on a printer that doesn't report its nozzles' flow is sent, as before Pandy read it.
+ */
+internal fun nozzleFlowBlock(print: StudioPrint, p: Printer): String? {
+    val now = nozzleVolumeTypes(p)
+    val sliced = print.nozzleVolumeTypes
+    if (now == null) {
+        // A Standard plate goes as before, unless the nozzle that did report isn't Standard: then the printer would refuse it.
+        val known = nozzleFlows(p).orEmpty().filterNotNull()
+        return if (sliced == null && known.all { it == STANDARD_FLOW }) null else "Pandy doesn't know yet which nozzles ${p.name} has. Try again in a moment."
+    }
+    if ((sliced ?: List(now.size) { STANDARD_FLOW }) == now) return null
+    return "This plate was sliced for ${nozzleFlowName(sliced)} nozzles, and ${p.name} has ${nozzleFlowName(now)} nozzles. Slice it again in Studio."
 }
 
 /** A spool chosen for a filament: its tray, and what it held then, so another spool put in that tray isn't printed from unseen. */
@@ -137,7 +159,7 @@ fun StudioPrintSheet(print: StudioPrint, p: Printer, close: () -> Unit) {
         onConfirm = { confirm = true }, confirmEnabled = ready && !sending) {
         T(print.name.removeSuffix(".gcode.3mf"), 16.sp, weight = FontWeight.Medium)
         Gap(2.dp)
-        T("${p.name} · ${print.printer.removePrefix("Bambu Lab ")}", 13.sp, C.Sub)
+        T("${p.name} · ${print.printer.removePrefix("Bambu Lab ")}" + (nozzleFlowLabel(print.nozzleVolumeTypes)?.let { " · $it" } ?: ""), 13.sp, C.Sub)
         block?.let { Gap(10.dp); T(it, 13.sp, C.Red, lh = 18.sp) }
         Gap(14.dp)
         print.filaments.forEachIndexed { i, f ->

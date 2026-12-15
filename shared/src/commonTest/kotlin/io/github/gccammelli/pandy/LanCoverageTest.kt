@@ -18,6 +18,13 @@ class LanCoverageTest {
         assertEquals("tungsten_carbide", nozzleTypeName("HS05"))
         assertEquals("high_flow_unknown", nozzleTypeName("HH77"))
         for (other in listOf("hardened_steel", "1S01", "HSxx", "HS1")) assertEquals(other, nozzleTypeName(other))
+        // The flow letter, as Bambu Studio's DevNozzleSystem reads it (issue #142).
+        for ((code, name) in listOf("HA01" to "hardened_steel", "HX00" to "stainless_steel", "HE01" to "high_flow_hardened_steel",
+            "HU01" to "tpu_high_flow", "HB01" to "e3d_high_flow_hardened_steel", "HZ01" to "HZ01")) assertEquals(name, nozzleTypeName(code), code)
+        for ((sensor, flow) in listOf("hardened_steel" to "Standard", "brass" to "Standard", "high_flow_stainless_steel" to "High Flow",
+            "high_flow_unknown" to "High Flow", "tpu_high_flow" to "TPU High Flow", "e3d_high_flow_hardened_steel" to "E3D High Flow",
+            "HZ01" to null, "unknown" to null, null to null, "HH01" to "High Flow", "HS00" to "Standard", "HB05" to "E3D High Flow",
+            "HU01" to "TPU High Flow")) assertEquals(flow, nozzleFlowType(sensor), sensor)
     }
 
     @Test fun layerNumbersPreferTheTopLevelFieldExceptWhenTheLegacyOneIsStuckAtZeroOnALivePrint() {

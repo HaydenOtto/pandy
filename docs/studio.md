@@ -31,6 +31,11 @@ Pandy only ever talks to a plugin signed with its own key, and the plugin only a
 (an Android `signature` permission). A Pandy built from source therefore needs a plugin built from source with the
 same key; the plugin from the releases works with Pandy from the releases.
 
+**Updates.** When Studio opens, Pandy reads the latest release once (nothing runs in the background, and offline it
+just skips the check). If that release is newer than the installed plugin, Studio's first screen shows **Update the
+slicer**; a slice the installed plugin is too old for (High Flow nozzles need a plugin newer than 0.1.4) offers the
+same button. The update goes through exactly the checks above, and Android asks to confirm it.
+
 To remove it, uninstall **Pandy Slicer** in Android's app settings. Pandy keeps working; Studio shows **Get the
 slicer** again.
 
@@ -50,7 +55,15 @@ slicer** again.
   installed, Studio opens on the plugin's default engine.
 * **Presets**: the selected engine's printer, filament and process presets, read from the plugin. A new plate starts on the
   printer selected in Pandy.
-* **Slice**, then **Preview** shows the layers, time and filament.
+* **Slice**, then **Preview** shows the layers, time and filament. A plate for the connected printer is sliced for the
+  nozzles it reports: with a High Flow (or TPU or E3D High Flow) nozzle, Studio shows "HF" next to the printer and the
+  slicer uses that nozzle's settings, as Bambu Studio does after syncing the printer. The printer refuses a file sliced
+  for other nozzles, so the print sheet does too, and asks to slice again. This needs a slicer plugin newer
+  than 0.1.4; an older one says so instead of slicing for Standard nozzles. In Home Assistant mode an E3D High Flow nozzle
+  looks like a standard one (the integration names them alike), so for it connect Pandy to the printer directly
+  over LAN without a Home Assistant connection (Pandy falls back to Home Assistant when the direct connection fails),
+  which leaves out the Home Assistant features. The H2C's
+  nozzle rack isn't handled yet: Studio slices it for Standard nozzles and the print sheet doesn't check them.
 * **Print** opens Pandy's print sheet: the printer, which loaded spool each filament uses, and the usual options.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
   ([LAN Only and Developer Mode](setup.md)), as for every other print Pandy starts.

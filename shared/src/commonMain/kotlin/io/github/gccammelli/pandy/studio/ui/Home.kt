@@ -68,6 +68,7 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
             }
         } else AccentButton("Open a file") { scope.launch { openProject(platform, studio, nav) } }
         StudioSession.notice?.let { Gap(8.dp); T(it, 13.sp, C.Red) }
+        if (StudioSession.pluginUpdate != null) { Gap(16.dp); UpdateSlicer(onClose = { StudioSession.pluginUpdate = null }) }
         val recent = StudioSession.recents?.files.orEmpty()
         if (recent.isNotEmpty()) {
             Gap(18.dp)
@@ -120,7 +121,7 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
         Gap(20.dp)
         Card(padding = PaddingValues(0.dp)) {
             val p = studio.printer
-            NavRow(printerRowLabel(printer), p?.name?.removePrefix("Bambu Lab ") ?: if (studio.loadError != null) "Unavailable" else "Loading…",
+            NavRow(printerRowLabel(printer), p?.name?.removePrefix("Bambu Lab ")?.let { name -> io.github.gccammelli.pandy.nozzleFlowLabel(studio.nozzleVolumeTypes(), short = true)?.let { "$name · $it" } ?: name } ?: if (studio.loadError != null) "Unavailable" else "Loading…",
                 leading = { Icon(Icons.Default.Print, null, tint = printerRowTint(printer), modifier = Modifier.size(22.dp)) }) { printerSheet = true }
             Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
             NavRow("Slicing engine", studio.engine?.let { "${it.name} ${it.version}".trim() } ?: if (studio.loadError != null) "Unavailable" else "Loading…",

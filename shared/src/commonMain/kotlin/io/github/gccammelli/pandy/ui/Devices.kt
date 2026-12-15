@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
+import io.github.gccammelli.pandy.amsSlotArt
 import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.Spool
 import io.github.gccammelli.pandy.UiState
@@ -152,7 +153,7 @@ private fun TopBar(st: UiState, p: Printer) {
             Repo.directPrinters.forEach { c ->
                 val active = c.serial == Repo.lan?.serial
                 Row(Modifier.fillMaxWidth().clickable { pick = false; Repo.switchDirectPrinter(c.serial) }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(c.name.ifBlank { c.model }, 16.sp, if (active) C.Accent else C.Text, FontWeight.Medium, Modifier.weight(1f))
+                    T(Repo.directName(c), 16.sp, if (active) C.Accent else C.Text, FontWeight.Medium, Modifier.weight(1f))
                     T(if (!active) "Unknown" else if (!st.live) "Connecting…" else if (p.online) p.status.replaceFirstChar { it.uppercase() } else "Offline", 13.sp, C.Sub)
                 }
             }
@@ -199,8 +200,7 @@ private fun Hero(p: Printer) {
 
 @Composable
 private fun PrinterPage(p: Printer) = Box(Modifier.fillMaxSize().background(C.Card).padding(10.dp)) {
-    val amsColors = p.ams.firstOrNull()?.second.orEmpty().map { Color(if (it?.known == true) it.color else 0xFFDDDDDD) }
-    PrinterArt(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 4.dp), ams = p.info.ams.isNotEmpty(), lit = p.lightOn, amsColors = amsColors)
+    PrinterArt(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 4.dp), ams = p.info.ams.isNotEmpty(), lit = p.lightOn, amsSlots = p.amsSlotArt())
     if (p.isDualNozzle) {
         TempChip("nozzle", p.leftNozzle ?: p.nozzle, p.leftNozzleTarget, Modifier.align(Alignment.TopStart), label = "L")
         TempChip("nozzle", p.rightNozzle ?: p.nozzle, p.rightNozzleTarget, Modifier.align(Alignment.TopEnd), label = "R")
@@ -457,6 +457,9 @@ fun tempColor(now: Double?, target: Double?): Color {
 fun nozzleType(t: String?) = when (t) {
     "hardened_steel" -> "Hardened steel"; "stainless_steel" -> "Stainless steel"; "brass" -> "Brass"; "tungsten_carbide" -> "Tungsten carbide"
     "high_flow_hardened_steel" -> "High flow hardened steel"; "high_flow_stainless_steel" -> "High flow stainless steel"
+    "high_flow_tungsten_carbide" -> "High flow tungsten carbide"; "tpu_high_flow" -> "TPU high flow"
+    "e3d_high_flow_hardened_steel" -> "E3D high flow hardened steel"; "e3d_high_flow_stainless_steel" -> "E3D high flow stainless steel"
+    "e3d_high_flow_tungsten_carbide" -> "E3D high flow tungsten carbide"
     null -> ""; else -> t.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 

@@ -20,4 +20,6 @@ fun SliceJob.pluginRequest(): String = buildJsonObject {
     put("process_overrides", settings(processOverrides))
     put("filament_overrides", settings(filamentOverrides))
     put("printer_includes", settings(printerIncludes))
+    // Only when set: a plugin up to 0.1.4 refuses the field rather than slicing for the wrong nozzles.
+    nozzleVolumeTypes?.let { put("nozzle_volume_type", JsonArray(it.map(::JsonPrimitive))) }
 }.toString()

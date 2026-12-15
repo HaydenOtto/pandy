@@ -143,7 +143,24 @@ private fun JsonElement?.flagValue(): Boolean? = (this as? JsonPrimitive)?.conte
 }
 private fun JsonObject.flag(k: String): Boolean? = this[k].flagValue() ?: (this[k] as? JsonObject)?.get("enable").flagValue()
 private fun JsonObject.bit(k: String, bit: Int): Boolean? = str(k)?.toLongOrNull()?.let { (it and (1L shl bit)) != 0L }
-private fun JsonObject.hexBit(k: String, bit: Int): Boolean? = str(k)?.toLongOrNull(16)?.let { (it and (1L shl bit)) != 0L }
+private fun JsonObject.hexBit(k: String, bit: Int): Boolean? = str(k)?.let { hexFlag(it, bit) }
+
+/**
+ * Bit [bit] of a hex capability field such as "fun" (BambuStudio's `get_flag_bits`). Parsed unsigned, so a 64-bit
+ * value with its top bit set still reads; null when the text isn't hex.
+ */
+internal fun hexFlag(hex: String, bit: Int): Boolean? =
+    hex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16)?.let { (it shr bit) and 1uL == 1uL }
+
+/** [count] bits of a hex capability field from [start], parsed unsigned like [hexFlag]; null when the text isn't hex. */
+internal fun hexBits(hex: String, start: Int, count: Int): Int? =
+    hex.trim().removePrefix("0x").removePrefix("0X").toULongOrNull(16)?.let { ((it shr start) and ((1uL shl count) - 1uL)).toInt() }
+
+/** "fun" bit 29: Developer Mode is off, so the printer only takes commands signed by Bambu's own apps. */
+internal const val FUN_SIGNED_COMMANDS = 29
+
+/** "fun" bit 39: the firmware takes the bed target as a `set_bed_temp` command (BambuStudio's `m_support_mqtt_bet_ctrl`). */
+internal const val FUN_MQTT_BED_TEMP = 39
 private fun JsonObject.layerInt(k: String, live: Boolean, progress: Int): Int? {
     val top = int(k)
     val nested = o("3D")?.int(k)
@@ -180,11 +197,22 @@ fun stageName(n: Int?): String = when (n) {
     else -> "stage_$n"
 }
 
-/** Newer firmware sends nozzle codes ("HS01", "HH01"): 2nd letter H = high flow, last two digits the material. */
+/**
+ * Newer firmware sends nozzle codes ("HS01", "HH01"): the 2nd letter is the flow (S, A, X standard; H, E high flow;
+ * U TPU high flow; B E3D high flow, as Bambu Studio's DevNozzleSystem reads them), the last two digits the material.
+ * Named as the Bambu Lab integration names them, except E3D ("e3d_high_flow_…", which it names like a standard
+ * nozzle). A flow letter Pandy doesn't know keeps the code, so it is never taken for a standard nozzle.
+ */
 fun nozzleTypeName(t: String): String {
     if (t.length != 4 || !t[0].isLetter() || !t.drop(2).all { it.isDigit() }) return t
     val material = when (t.substring(2)) { "00" -> "stainless_steel"; "01" -> "hardened_steel"; "05" -> "tungsten_carbide"; else -> "unknown" }
-    return (if (t[1] == 'H') "high_flow_" else "") + material
+    return when (t[1]) {
+        'S', 'A', 'X' -> material
+        'H', 'E' -> "high_flow_$material"
+        'U' -> "tpu_high_flow"
+        'B' -> "e3d_high_flow_$material"
+        else -> t
+    }
 }
 
 /** An HMS entry's attr and code → "HMS_0300_0100_0001_0007". */
@@ -208,7 +236,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     add("binary_sensor", "online", connected)
     // Developer Mode off = the printer only takes commands signed by Bambu's own apps (bit 0x20000000 of "fun", as
     // the Home Assistant integration reads it): status still flows, controls don't.
-    val signed = p.str("fun")?.toLongOrNull(16)?.let { it and 0x20000000L != 0L } ?: false
+    val signed = p.hexBit("fun", FUN_SIGNED_COMMANDS) ?: false
     add("binary_sensor", "developer_lan_mode", if (signed) "off" else "on")
     p.o("ipcam")?.let { add("binary_sensor", "timelapse", if (it.str("timelapse") == "enable") "on" else "off") }
     val hms = (p["hms"] as? JsonArray).orEmpty().mapNotNull { e ->
@@ -234,7 +262,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     val xcam = p.o("xcam") ?: r.o("xcam")
     val pm = xcam?.flag("printing_monitor") ?: xcam?.flag("spaghetti_detector") ?: p.hexBit("cfg", 15)
     pm?.let { enabled ->
-        val printHalt = xcam?.flag("printing_monitor_print_halt") ?: xcam?.o("printing_monitor")?.flag("print_halt") ?: xcam?.flag("print_halt") ?: (p.str("cfg")?.toLongOrNull(16)?.let { ((it shr 13) and 3L) != 0L })
+        val printHalt = xcam?.flag("printing_monitor_print_halt") ?: xcam?.o("printing_monitor")?.flag("print_halt") ?: xcam?.flag("print_halt") ?: (p.str("cfg")?.let { hexBits(it, 13, 2) }?.let { it != 0 })
         add("switch", "printing_monitor", if (enabled) "on" else "off", buildJsonObject {
             printHalt?.let { put("print_halt", it) }
         })
@@ -288,7 +316,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     }
     p.hexBit("cfg", 19)?.let { add("switch", "print_cache", if (it) "on" else "off") }
     if (c.model !in listOf("A1", "A1 mini", "P1P", "A2L")) {
-        (p.flag("door_open_check") ?: (p.str("cfg")?.toLongOrNull(16)?.let { ((it shr 20) and 3L) != 0L }) ?: p.bit("home_flag", 26))?.let { add("switch", "door_open_check", if (it) "on" else "off") }
+        (p.flag("door_open_check") ?: (p.str("cfg")?.let { hexBits(it, 20, 2) }?.let { it != 0 }) ?: p.bit("home_flag", 26))?.let { add("switch", "door_open_check", if (it) "on" else "off") }
         // Only home_flag bit 23 follows the door: on a real X1C `stat` bit 23 stays set whether the door is open or closed.
         p.bit("home_flag", 23)?.let { add("binary_sensor", "door_open", if (it) "on" else "off") }
     }
@@ -890,6 +918,8 @@ class DirectPrinter(
     /** Waits (up to 15 s) for the printer's first full report, so the registry lists the AMS and spools it has. */
     /** The printer's first status report since connecting; a failed attempt is replaced on the next one, so it is never failed for good. */
     @kotlin.concurrent.Volatile private var firstReport = CompletableDeferred<Unit>()
+    /** The current connection attempt has had a status report (cleared when an attempt starts or the printer stops). */
+    @kotlin.concurrent.Volatile private var reported = false
     private var running: Job? = null
     private var onReport: (() -> Unit)? = null
 
@@ -900,6 +930,7 @@ class DirectPrinter(
             while (isActive) {
                 // Each attempt has its own signal: a failed one must not stay failed, and a stopped one can't touch the next.
                 val first = firstReport.takeUnless { it.isCancelled } ?: CompletableDeferred<Unit>().also { firstReport = it }
+                reported = false
                 val l = linkFactory(config)
                 link = l
                 try {
@@ -912,7 +943,8 @@ class DirectPrinter(
                         if (msg.o("print") == null && msg.o("info") == null) return@run
                         report = mergeReport(report, msg)
                         lastReport = Clock.System.now().toEpochMilliseconds()
-                        if (msg.o("print")?.str("command") == "push_status") { first.complete(Unit); checkJob() }
+                        // A late report from a stopped attempt neither marks nor completes the next attempt's signal (they can share it).
+                        if (msg.o("print")?.str("command") == "push_status") { if (link === l) { reported = true; first.complete(Unit) }; checkJob() }
                         onReport?.invoke()
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -920,7 +952,7 @@ class DirectPrinter(
                 } catch (e: Exception) {
                     // Whoever waits now hears why; anyone asking during the backoff waits for the next attempt instead.
                     if (!first.isCompleted) { first.completeExceptionally(e); if (firstReport === first) firstReport = CompletableDeferred() }
-                } finally { l.close(); link = null; onReport?.invoke() }
+                } finally { l.close(); if (link === l) link = null; onReport?.invoke() }
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(30_000L)
             }
@@ -929,6 +961,10 @@ class DirectPrinter(
 
     fun stop() {
         running?.cancel(); running = null
+        // The next start waits for a report from its own connection, not the one just stopped.
+        reported = false
+        link = null // commands fail at once instead of reaching a connection that is closing
+        if (firstReport.isCompleted) firstReport = CompletableDeferred()
         camJob?.cancel(); camJob = null; frame = null
     }
 
@@ -985,11 +1021,21 @@ class DirectPrinter(
 
     private fun rowOf(entityId: String?) = rows.firstOrNull { it.id == entityId }
 
+    /** This printer's connection is up and has sent a status report since it (re)started. */
+    override val ready get() = link != null && reported
+
+    /** The row a control names; an entity this printer doesn't have is an error, never a silent no-op. */
+    private fun knownRow(entityId: String?) = rowOf(entityId) ?: throw ApiException(UNKNOWN_CONTROL)
+
     override suspend fun post(path: String, body: String): String {
         if (controlBlocked() && path.startsWith("/api/services/") && !path.endsWith("/update_entity")) throw ApiException(CONTROL_BLOCKED)
         if (path == "/api/bambu_lab/ensure_cache_file") return """{"status":"present"}""" // it's read from the printer, so it's there
         val d = json.parseToJsonElement(body).jsonObject
         val target = d.s("entity_id")
+        // A command addressed to another device (one from Home Assistant's registry) is never sent to this printer.
+        d.s("device_id")?.let { if (!it.startsWith("${config.serial}_")) throw ApiException(UNKNOWN_CONTROL) }
+        // Likewise an entity it doesn't have, also for the controls that don't need the row (light, speed).
+        if (path.endsWith("/light/turn_on") || path.endsWith("/light/turn_off") || path.endsWith("/select/select_option")) target?.let { knownRow(it) }
         when (val service = path.removePrefix("/api/services/")) {
             "light/turn_on", "light/turn_off" -> publish(buildJsonObject {
                 putJsonObject("system") {
@@ -1000,12 +1046,9 @@ class DirectPrinter(
             })
             "number/set_value" -> {
                 val v = d.s("value")?.toDoubleOrNull()?.toInt() ?: 0
-                when (rowOf(target)?.key) {
-                    "target_nozzle_temperature" -> gcode("M104 S$v\n")
-                    "target_left_nozzle_temperature" -> gcode("M104 T1 S$v\n")
-                    "target_right_nozzle_temperature" -> gcode("M104 T0 S$v\n")
-                    "target_bed_temperature" -> gcode("M140 S$v\n")
-                }
+                val key = knownRow(target).key
+                if (key == "target_bed_temperature") setBed(v)
+                else gcode("${NOZZLE_TARGETS[key] ?: throw ApiException(UNKNOWN_CONTROL)}S$v\n")
             }
             "select/select_option" -> {
                 val lvl = when (d.s("option")) { "silent" -> 1; "sport" -> 3; "ludicrous" -> 4; else -> 2 }
@@ -1013,12 +1056,11 @@ class DirectPrinter(
             }
             "fan/set_percentage", "fan/turn_on", "fan/turn_off" -> {
                 val pct = if (service == "fan/turn_off") 0 else d.s("percentage")?.toIntOrNull() ?: 100
-                val fan = when (rowOf(target)?.key) { "aux_fan" -> 2; "chamber_fan" -> 3; else -> 1 }
+                // No entity names the part fan; one the printer doesn't have is an error (it used to turn on the part fan).
+                val fan = if (target == null) 1 else FAN_INDEX[knownRow(target).key] ?: throw ApiException(UNKNOWN_CONTROL)
                 gcode("M106 P$fan S${(pct * 255 / 100.0).roundToInt()}\n")
             }
-            "button/press" -> when (rowOf(target)?.key) {
-                "pause" -> publish(printCmd("pause")); "resume" -> publish(printCmd("resume")); "stop" -> publish(printCmd("stop"))
-            }
+            "button/press" -> publish(printCmd(knownRow(target).key.takeIf { it in PRINT_BUTTONS } ?: throw ApiException(UNKNOWN_CONTROL)))
             "bambu_lab/skip_objects" -> {
                 val ids = d.s("objects").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
                 publish(printCmd("skip_objects") { JsonObject(this + ("obj_list" to JsonArray(ids.map { JsonPrimitive(it) }))) })
@@ -1165,10 +1207,23 @@ class DirectPrinter(
         throw ApiException("The camera didn't send a picture")
     }
 
-    private fun controlBlocked() = report.o("print")?.str("fun")?.toLongOrNull(16)?.let { it and 0x20000000L != 0L } ?: false
+    private fun controlBlocked() = report.o("print")?.hexBit("fun", FUN_SIGNED_COMMANDS) ?: false
+
+    /** Firmware that advertises [FUN_MQTT_BED_TEMP] can ignore a raw M140 mid-print, so it gets the command BambuStudio sends. */
+    private fun setBed(celsius: Int) =
+        if (report.o("print")?.hexBit("fun", FUN_MQTT_BED_TEMP) == true) publish(printCmd("set_bed_temp") { JsonObject(this + ("temp" to JsonPrimitive(celsius))) })
+        else gcode("M140 S$celsius\n")
 
     companion object {
         const val NEEDS_HA = "This needs Home Assistant: Me › Settings › Home Assistant."
+        /** The G-code prefix setting each nozzle target (the value and newline follow). */
+        private val NOZZLE_TARGETS = mapOf("target_nozzle_temperature" to "M104 ", "target_left_nozzle_temperature" to "M104 T1 ",
+            "target_right_nozzle_temperature" to "M104 T0 ")
+        /** M106's P index for each fan. */
+        private val FAN_INDEX = mapOf("cooling_fan" to 1, "aux_fan" to 2, "chamber_fan" to 3)
+        private val PRINT_BUTTONS = setOf("pause", "resume", "stop")
+        /** A control the printer doesn't recognise (for example one named by Home Assistant's registry). */
+        const val UNKNOWN_CONTROL = "This control isn't available on the printer right now. Try again in a moment."
     }
 }
 

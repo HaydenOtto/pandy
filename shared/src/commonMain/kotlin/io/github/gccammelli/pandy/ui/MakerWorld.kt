@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
+import io.github.gccammelli.pandy.amsSlotArt
 import io.github.gccammelli.pandy.PreviewMesh
 import io.github.gccammelli.pandy.Project
 import io.github.gccammelli.pandy.Repo
@@ -523,7 +524,7 @@ private fun PrepareView(
             SectionTitle("Check printer and build plate type") { help("Printer and build plate") }
             Gap(12.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(66.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill)) { PrinterArt(Modifier.fillMaxSize().padding(8.dp), p.info.ams.isNotEmpty(), p.lightOn, amsColors = p.ams.flatMap { it.second }.map { it?.takeIf { spool -> spool.known }?.color?.let(::Color) ?: Color(0xFFDDDDDD) }.take(4)) }
+                Box(Modifier.size(66.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill)) { PrinterArt(Modifier.fillMaxSize().padding(8.dp), p.info.ams.isNotEmpty(), p.lightOn, amsSlots = p.amsSlotArt()) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).clip(CircleShape).background(if (p.online) C.Ok else C.Orange)); Spacer(Modifier.width(6.dp)); T(p.name, 16.sp, weight = FontWeight.Medium) }

@@ -231,7 +231,9 @@ class RepositoryCoverageTest {
             val fallenBack = PreferPrimaryBackend(failing, recording)
             runCatching { fallenBack.startPrint(p, "cache/a.3mf", 1, null, false, true, true, "hot_plate") }
             fallenBack.startPrint(p, "cache/a.3mf", 1, null, false, true, true, "hot_plate"); assertNull(bodies.last()["bed_type"])
-            // After a failure the direct connection is tried again once the retry time has passed, not never again.
+            // After a failure the direct connection is tried again once the retry time has passed, not never again,
+            // but only when the fallback's live session ends: until the registry is re-read, commands carry the
+            // fallback's entity IDs, so they keep going to the fallback.
             var primaryUp = false; var primaryCalls = 0
             val flaky = object : HaBackend by demo {
                 override suspend fun post(path: String, body: String): String { primaryCalls++; if (!primaryUp) throw ApiException("down"); return "[]" }
@@ -241,6 +243,11 @@ class RepositoryCoverageTest {
             assertFalse(retrying.usingPrimary)
             retrying.post("/api/services/x/y", "{}"); assertEquals(1, primaryCalls) // within the retry time: Home Assistant
             primaryUp = true; Thread.sleep(80)
+            retrying.post("/api/services/x/y", "{}"); assertEquals(1, primaryCalls) // retry due, but the session is still Home Assistant's
+            assertFalse(retrying.usingPrimary)
+            kotlinx.coroutines.withTimeout(5_000) { retrying.stream(buildJsonObject { put("type", "subscribe_entities") }) {} } // the fallback stream ends
+            retrying.post("/api/services/x/y", "{}"); assertEquals(1, primaryCalls) // no registry read yet: still Home Assistant's IDs
+            retrying.printers() // the next session's registry read
             assertTrue(retrying.usingPrimary); retrying.post("/api/services/x/y", "{}"); assertEquals(2, primaryCalls)
         } finally { Repo.logout(); Dispatchers.resetMain() }
     }

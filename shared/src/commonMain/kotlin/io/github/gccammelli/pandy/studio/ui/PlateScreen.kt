@@ -68,7 +68,8 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
         // Printer, process and filaments.
         Row(Modifier.fillMaxWidth().background(C.Card).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Chip(Icons.Default.Print, studio.printer?.name?.removePrefix("Bambu Lab ")?.replace(" nozzle", "") ?: "Printer") { sheet = "printer" }
+            Chip(Icons.Default.Print, studio.printer?.name?.removePrefix("Bambu Lab ")?.replace(" nozzle", "")
+                ?.let { name -> io.github.gccammelli.pandy.nozzleFlowLabel(studio.nozzleVolumeTypes(), short = true)?.let { "$name · $it" } ?: name } ?: "Printer") { sheet = "printer" }
             Chip(Icons.Default.Layers, studio.process?.name?.substringBefore(" @") ?: "Process") { sheet = "process" }
             studio.filaments.forEachIndexed { i, (f, color) ->
                 Row(Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(C.Fill).clickable { filamentSlot = i; sheet = "filament" }.padding(horizontal = 10.dp),
@@ -100,7 +101,10 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
             StudioSession.notice?.let { Banner(it, C.Red, Modifier.align(Alignment.TopCenter)) { StudioSession.notice = null } }
             when (state) {
                 is SliceState.Running -> SlicingCard(state, Modifier.align(Alignment.Center)) { studio.cancel() }
-                is SliceState.Failed -> Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
+                is SliceState.Failed -> if (state.pluginUpdate) Column(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
+                    // The plugin is too old for this slice: the update is right here.
+                    UpdateSlicer(state.message, onClose = { studio.state = SliceState.Idle })
+                } else Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
                 else -> {}
             }
         }
@@ -329,7 +333,7 @@ private fun PreviewPanel(studio: Studio, done: SliceState.Done) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val ready = done.warnings.isEmpty() && done.run.sliced != null && studio.printer != null
             Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (ready) C.Accent else C.Track)
-                .clickable(enabled = ready) { StudioSession.print = StudioPrint(done.run.sliced!!, name, studio.printer!!.name, studio.usedFilaments()) },
+                .clickable(enabled = ready) { StudioSession.print = StudioPrint(done.run.sliced!!, name, studio.printer!!.name, studio.usedFilaments(), done.nozzleVolumeTypes) },
                 contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Print, null, Modifier.size(18.dp), tint = if (ready) C.OnAccent else C.Sub); Spacer(Modifier.width(8.dp))

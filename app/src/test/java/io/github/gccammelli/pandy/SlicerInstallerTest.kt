@@ -69,6 +69,11 @@ class SlicerInstallerTest {
         SlicerInstaller.debugRelease = "http://127.0.0.1:${server.localPort}/latest.json"
     }
 
+    /** FileProvider keeps each authority's roots for the process: Robolectric gives every test another cache folder. */
+    @Before fun forgetFileProviderRoots() {
+        (androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>).clear()
+    }
+
     @After fun stop() { server.close(); SlicerInstaller.debugRelease = null; file.delete() }
 
     @Test fun thePublishedPluginSignedLikePandyIsHandedToAndroidsInstaller() {
@@ -82,7 +87,31 @@ class SlicerInstallerTest {
         assertTrue(file.readBytes().contentEquals(apk))
         assertEquals(1f, progress.last())
         assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
-        // Once the plugin is installed the download (about 90 MB) is removed.
+        // The download (about 180 MB) stays while Android may still be installing it, and goes once it is installed.
+        SlicerInstaller(app, plugin).clear()
+        assertTrue(file.exists(), "not installed yet")
+        installed(versionCode = 0)
+        SlicerInstaller(app, plugin).clear()
+        assertFalse(file.exists())
+    }
+
+    /** The plugin as Android has it installed. */
+    private fun installed(versionCode: Long) = shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+        packageName = plugin; longVersionCode = versionCode; applicationInfo = android.content.pm.ApplicationInfo().also { it.packageName = plugin }
+    })
+
+    @Test fun anUpdateInstallsTheCheckedReleaseAndKeepsItsFileUntilAndroidHasIt() {
+        // The release description now says something else: the update installs what was checked, without reading it again.
+        release = "{}"
+        val checked = io.github.gccammelli.pandy.studio.ui.pluginDownload(releaseJson(), anyHost = true)
+        archiveIs(plugin, "pandy developer")
+        shadowOf(app.packageManager).setPackageArchiveInfo(file.path, signedBy("pandy developer", plugin).apply { longVersionCode = 6 })
+        runBlocking { SlicerInstaller(app, plugin).install(checked) { progress += it } }
+        assertEquals(Intent.ACTION_VIEW, started()!!.action)
+        installed(versionCode = 5)
+        SlicerInstaller(app, plugin).clear()
+        assertTrue(file.exists(), "newer than the installed plugin: Android may still be reading it")
+        installed(versionCode = 6)
         SlicerInstaller(app, plugin).clear()
         assertFalse(file.exists())
     }
