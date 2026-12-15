@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -186,6 +187,9 @@ fun StepButton(icon: ImageVector, enabled: Boolean, desc: String? = null, backgr
     Box(Modifier.size(44.dp, 36.dp).clip(RoundedCornerShape(6.dp)).background(background).clickable(enabled = enabled, onClickLabel = desc, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, desc, Modifier.size(18.dp), tint = if (enabled) C.Text else C.Faint)
     }
+
+/** Black or white, whichever has the higher contrast on [background] (a filament colour, say): the WCAG crossover is at relative luminance 0.179. */
+fun readableOn(background: Color) = if (background.luminance() > .179f) Color.Black else Color.White
 
 /** A circular filament colour swatch with an optional thin border. */
 @Composable

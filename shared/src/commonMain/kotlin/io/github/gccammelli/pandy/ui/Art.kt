@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
+import io.github.gccammelli.pandy.AmsSlotArt
 import io.github.gccammelli.pandy.decodeImage
 import io.github.gccammelli.pandy.res.Res
 
@@ -95,10 +96,13 @@ internal fun PandaMarkFallback(modifier: Modifier) = Canvas(modifier) {
     }
 }
 
-/** An enclosed CoreXY printer seen from the front, with an AMS on top when [ams]. [lit]: chamber light on. */
+/**
+ * An enclosed CoreXY printer seen from the front, with an AMS on top when [ams]. [lit]: chamber light on.
+ * [amsSlots]: the AMS's slots ([Printer.amsSlotArt]); a slot with no entry is drawn as unknown.
+ */
 @Composable
 fun PrinterArt(modifier: Modifier, ams: Boolean, lit: Boolean, dark: Boolean = ThemeMode.dark,
-              amsColors: List<Color> = emptyList()) = Canvas(modifier) {
+              amsSlots: List<AmsSlotArt> = emptyList()) = Canvas(modifier) {
     val bodyColor = if (dark) Color(0xFF3A3A3C) else Color(0xFF2C2C2E)
     val edge = if (dark) Color(0xFF4A4A4E) else Color(0xFF3C3C40)
     // Fit a 1 : 1.12 (w : h) printer, plus the AMS above, into the canvas.
@@ -112,8 +116,10 @@ fun PrinterArt(modifier: Modifier, ams: Boolean, lit: Boolean, dark: Boolean = T
         val ah = bw * .2f
         drawRoundRect(Color(0xFF3A3A3E), Offset(left + bw * .04f, top - ah), Size(bw * .92f, ah), CornerRadius(bw * .03f))
         drawRoundRect(Color(0x55FFFFFF), Offset(left + bw * .1f, top - ah * .82f), Size(bw * .8f, ah * .55f), CornerRadius(bw * .02f))
-        repeat(4) { i ->
-            drawCircle(amsColors.getOrNull(i) ?: Color(0xFFDDDDDD), ah * .2f, Offset(left + bw * (.22f + i * .19f), top - ah * .55f))
+        // A single-slot unit (AMS HT) gets one centred spool; anything else the four slots of an AMS.
+        val xs = if (amsSlots.size == 1) listOf(.5f) else List(4) { .22f + it * .19f }
+        xs.forEachIndexed { i, x ->
+            amsSlot(amsSlots.getOrNull(i) ?: AmsSlotArt.Unknown, ah * .2f, Offset(left + bw * x, top - ah * .55f))
         }
     }
     drawRoundRect(bodyColor, Offset(left, top), Size(bw, bh), CornerRadius(bw * .035f))
@@ -131,6 +137,20 @@ fun PrinterArt(modifier: Modifier, ams: Boolean, lit: Boolean, dark: Boolean = T
     drawRoundRect(Color(0xFF9A9AA0), Offset(gx + gw * .88f, gy + gh * .4f), Size(bw * .015f, gh * .18f), CornerRadius(4f))
     drawRect(Color(0xFF1A1A1A), Offset(left + bw * .06f, top + bh - 2f), Size(bw * .1f, 3f))
     drawRect(Color(0xFF1A1A1A), Offset(left + bw * .84f, top + bh - 2f), Size(bw * .1f, 3f))
+}
+
+/** One AMS slot on the printer picture: the filament's colour, a hollow ring when empty, a dim disc when unknown. */
+private fun DrawScope.amsSlot(slot: AmsSlotArt, r: Float, c: Offset) {
+    when (slot) {
+    is AmsSlotArt.Loaded -> {
+        val color = Color(slot.color)
+        drawCircle(color, r, c)
+        // A white or very light spool gets an outline so it still reads against the light AMS window.
+        if (color.red * .3f + color.green * .59f + color.blue * .11f > .8f) drawCircle(Color(0x55000000), r, c, style = Stroke(r * .18f))
+    }
+    AmsSlotArt.Empty -> drawCircle(Color(0x99000000), r * .91f, c, style = Stroke(r * .18f))
+    AmsSlotArt.Unknown -> drawCircle(Color(0xFF6E6E73), r, c)
+    }
 }
 
 /** The toolhead in Handy's Nozzle & Extruder card: a grey hotend with its fan and a tube going up. */

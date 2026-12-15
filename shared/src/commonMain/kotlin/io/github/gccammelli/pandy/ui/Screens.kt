@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
+import io.github.gccammelli.pandy.capPrinterName
 import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.amsId
 import io.github.gccammelli.pandy.displayName
@@ -395,6 +397,7 @@ fun InfoLine(label: String, value: String) = Row(Modifier.padding(vertical = 2.d
 fun PrinterSettingsScreen(p: Printer) {
     val err = errorToast()
     var delete by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf(false) }
     Page("Settings", { Nav.back() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
             Group {
@@ -414,7 +417,7 @@ fun PrinterSettingsScreen(p: Printer) {
             }
             Gap(12.dp)
             Group {
-                NavRow("Device Name", value = p.name, chevron = false)
+                NavRow("Device Name", value = p.name) { rename = true }
                 NavRow("Firmware Version", value = (p.info.firmware ?: "--") + if (p["binary_sensor.firmware_update"]?.on == true) "  •  Update available" else "", chevron = false)
             }
             Gap(12.dp)
@@ -424,6 +427,7 @@ fun PrinterSettingsScreen(p: Printer) {
             T("Connection: ${if (Repo.direct) "LAN" else if (Repo.demo) "Demo" else "Home Assistant"}", 12.sp, C.Sub, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
         }
     }
+    if (rename) RenameSheet(p) { rename = false }
     if (delete) AlertDialog(
         onDismissRequest = { delete = false },
         title = { T("Disconnect printer?", weight = FontWeight.Medium) },
@@ -431,6 +435,33 @@ fun PrinterSettingsScreen(p: Printer) {
         confirmButton = { TextButton(onClick = { delete = false; Nav.stack.clear(); Repo.removeDirectPrinter() }) { T("Disconnect", color = C.Red) } },
         dismissButton = { TextButton(onClick = { delete = false }) { T("Cancel", color = C.Text) } },
     )
+}
+
+/**
+ * Whether saving the Device Name sheet stores [text]: always when a Pandy name exists, else only when it differs from
+ * the name [opened] showed (spaces aside), so an untouched Save keeps following the printer's announced name.
+ */
+internal fun renameChangesName(hadCustom: Boolean, opened: String, text: String) = hadCustom || text.trim() != opened.trim()
+
+/** Names the printer in Pandy: the header, the printer list and the status notification use it. */
+@Composable
+private fun RenameSheet(p: Printer, close: () -> Unit) {
+    // The draft belongs to the printer the sheet was opened for, with the name it showed then.
+    val serial = remember { p.serial }
+    val opened = remember { Repo.printerName(p.serial) ?: p.name }
+    val hadCustom = remember { Repo.printerName(p.serial) != null }
+    var text by remember { mutableStateOf(opened) }
+    if (p.serial != serial) { LaunchedEffect(Unit) { close() }; return }
+    Sheet(close, "Device Name", centeredTitle = true, confirm = "Save", onConfirm = {
+        // Saving the printer's own name untouched keeps following it, rather than pinning the name shown at opening.
+        if (renameChangesName(hadCustom, opened, text)) Repo.renamePrinter(serial, text)
+        close()
+    }) {
+        androidx.compose.material3.OutlinedTextField(text, { text = it.capPrinterName() }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { T("Name", 14.sp, C.Sub) })
+        Gap(8.dp)
+        T("Only Pandy uses this name; the printer and Bambu's apps keep theirs. Leave it empty to use the name the printer announces.", 12.sp, C.Sub, lh = 17.sp)
+    }
 }
 
 /** Starts the printer's machine calibration with the documented option bits. */

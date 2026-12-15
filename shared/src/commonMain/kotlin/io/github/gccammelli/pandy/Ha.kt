@@ -17,6 +17,7 @@ import io.ktor.http.contentType
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -61,6 +62,8 @@ private val EMPTY = JsonObject(emptyMap())
 /** Home Assistant's API: real HTTP, or [FakeHomeAssistant] for the demo. */
 interface HaBackend {
     val base: String
+    /** Whether this backend's connection can take commands now (a direct printer: connected and reporting). */
+    val ready: Boolean get() = true
     suspend fun get(path: String): String
     suspend fun post(path: String, body: String): String
     /** Raw bytes (pictures through Home Assistant's image and camera proxies). */
@@ -144,30 +147,35 @@ class HaHttp(url: String, private val token: String) : HaBackend {
 /**
  * Prefers the local backend; when it fails, uses the remote one and tries the local one again after [retryMs], so one
  * dropped connection doesn't leave the app on Home Assistant (or offline, if that is unreachable) until restarted.
+ *
+ * The two backends name the printer's entities differently, and the app sends commands with the entity IDs of the
+ * registry it last read. So the switch back happens only where a new session starts, at the next registry read: the
+ * fallback's stream ends after [retryMs] so that read comes, and until it does every call keeps going to the fallback,
+ * whose IDs the app still holds. A failing fallback (Home Assistant down too) reaches the same read through Repo's retry.
  */
 internal class PreferPrimaryBackend(
     private val primary: HaBackend,
     private val fallback: HaBackend,
     private val retryMs: Long = 60_000,
+    private val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : HaBackend {
-    private var fellBackAt = 0L
-    private var primaryAvailable = true
-        get() {
-            if (!field && kotlin.time.Clock.System.now().toEpochMilliseconds() - fellBackAt >= retryMs) field = true
-            return field
-        }
-    internal val usingPrimary get() = primaryAvailable
-    override val base get() = if (primaryAvailable) primary.base else fallback.base
+    @kotlin.concurrent.Volatile private var fellBackAt = 0L
+    @kotlin.concurrent.Volatile private var onFallback = false
+    internal val usingPrimary get() = !onFallback
+    override val base get() = if (onFallback) fallback.base else primary.base
+
+    private fun now() = clock()
 
     private fun useFallback() {
-        if (!primaryAvailable) return
-        primaryAvailable = false
-        fellBackAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        (primary as? DirectPrinter)?.stop()
+        fellBackAt = now() // before the flag, so whoever sees the flag sees this fall back's time
+        onFallback = true
+        stopPrimary()
     }
 
+    private fun stopPrimary() = (primary as? DirectPrinter)?.stop()
+
     private suspend fun <T> read(block: suspend HaBackend.() -> T): T {
-        if (!primaryAvailable) return fallback.block()
+        if (onFallback) return fallback.block()
         return try {
             primary.block()
         } catch (e: CancellationException) {
@@ -182,10 +190,27 @@ internal class PreferPrimaryBackend(
 
     override suspend fun get(path: String) = read { get(path) }
     override suspend fun bytes(path: String) = read { bytes(path) }
-    override suspend fun ws(commands: List<JsonObject>): List<JsonElement?> = read { ws(commands) }
+    override suspend fun ws(commands: List<JsonObject>): List<JsonElement?> {
+        // Reading the entity registry starts a new session (Repo then streams and acts with these IDs): the one place
+        // the primary gets its next try. The switch happens only once the primary has answered, so commands sent while
+        // it is being asked still go to the fallback whose IDs the app holds.
+        if (onFallback && now() - fellBackAt >= retryMs && commands.any { it.s("type") == "config/entity_registry/list" }) {
+            val fromPrimary = try { primary.ws(commands) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            // Only a printer whose current connection has answered: a registry alone can come from before it stopped.
+            if (fromPrimary != null && primary.ready) { onFallback = false; return fromPrimary }
+            fellBackAt = now() // still down: the next try is another retry time away
+            stopPrimary()
+        }
+        return read { ws(commands) }
+    }
 
     override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) {
-        if (!primaryAvailable) return fallback.stream(subscribe, onEvent)
+        if (onFallback) {
+            // End the fallback session once the primary is due another try, so the caller re-reads the registry.
+            val left = (retryMs - (now() - fellBackAt)).coerceAtLeast(0)
+            if (left > 0) withTimeoutOrNull(left) { fallback.stream(subscribe, onEvent) }
+            return
+        }
         try {
             primary.stream(subscribe, onEvent)
         } catch (e: CancellationException) {
@@ -197,13 +222,15 @@ internal class PreferPrimaryBackend(
     }
 
     override suspend fun post(path: String, body: String): String {
-        if (!primaryAvailable) return fallback.post(path, body)
+        if (onFallback) return fallback.post(path, body)
         return try {
             primary.post(path, body)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
             if (e.message == DirectPrinter.NEEDS_HA) fallback.post(path, body)
+            // An entity or device the printer doesn't have says nothing about the connection: no fall back.
+            else if (e.message == DirectPrinter.UNKNOWN_CONTROL) throw e
             else { useFallback(); throw e }
         } catch (e: Exception) {
             useFallback(); throw e // Retrying a printer command could send it twice.
@@ -248,7 +275,9 @@ class Entity(val id: String, val state: String, val attrs: JsonObject, val chang
  */
 data class PrinterInfo(val haId: String, val serial: String, val name: String, val model: String, val firmware: String?,
                        val ids: Map<String, String>, val ams: List<AmsInfo>, val external: List<String>, val externalDevice: String? = null,
-                       val externalDevices: List<String> = emptyList())
+                       val externalDevices: List<String> = emptyList(),
+                       /** The name given to the printer in Pandy (Settings › Device Name); it wins over the printer's own. */
+                       val customName: String? = null)
 
 /** One AMS: [trays] are the tray sensors' entity ids by slot (1–4; an AMS HT has one). */
 data class AmsInfo(val haId: String, val index: Int, val model: String, val ids: Map<String, String>, val trays: Map<Int, String>, val protocolId: Int? = null)
@@ -359,8 +388,14 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
     fun num(key: String) = get(key)?.num
     fun state(key: String) = get(key)?.state?.takeIf { it != "unavailable" && it != "unknown" }
 
-    /** The name the user gave the printer on its screen (or in Home Assistant), as Handy shows it. */
-    val name get() = state("sensor.printer_name") ?: info.name
+    /**
+     * The name given in Pandy, else the one the printer announces (or Home Assistant's), as Handy shows it. Over LAN
+     * an X1 can announce only "<model>-<serial>" when its name was set in Bambu's cloud, so Pandy lets you set it.
+     */
+    val name get() = info.customName ?: state("sensor.printer_name") ?: info.name
+
+    /** This printer under the name given in Pandy ([customName] null: its own name again). */
+    fun renamed(customName: String?) = Printer(info.copy(customName = customName), states)
     val online get() = get("binary_sensor.online")?.on ?: false
     /**
      * The printer only takes commands signed by Bambu's apps (Developer Mode off), or Home Assistant's cloud connection
@@ -759,6 +794,27 @@ fun Printer.activePlate(): Int? =
     listOfNotNull(gcodeFile, task).firstNotNullOfOrNull { s ->
         Regex("""plate[_\s](\d+)""", RegexOption.IGNORE_CASE).find(s)?.groupValues?.get(1)?.toIntOrNull()
     }
+
+/** What one AMS slot on the printer picture shows. */
+sealed interface AmsSlotArt {
+    /** A spool whose filament is known, in its colour (ARGB). */
+    data class Loaded(val color: Long) : AmsSlotArt
+    /** The AMS reports nothing in the slot. */
+    data object Empty : AmsSlotArt
+    /** A spool of unknown filament, or no tray state from the printer yet: never drawn as a white spool. */
+    data object Unknown : AmsSlotArt
+}
+
+/** The slots of the printer's first AMS, in order, for the printer picture (empty when it has none). */
+fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty().map { s ->
+    when {
+        s == null -> AmsSlotArt.Unknown
+        s.empty -> AmsSlotArt.Empty
+        // "?" is the integration's "spool present but not set up": its colour isn't the filament's.
+        s.known && s.type != "?" -> AmsSlotArt.Loaded(s.color)
+        else -> AmsSlotArt.Unknown
+    }
+}
 
 /** The currently loaded absolute tray IDs (plus 254 and 255 for external spools). */
 fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->

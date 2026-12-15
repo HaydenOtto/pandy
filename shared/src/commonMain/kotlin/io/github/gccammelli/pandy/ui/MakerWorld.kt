@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.LocalPlatform
 import io.github.gccammelli.pandy.Printer
+import io.github.gccammelli.pandy.amsSlotArt
 import io.github.gccammelli.pandy.PreviewMesh
 import io.github.gccammelli.pandy.Project
 import io.github.gccammelli.pandy.Repo
@@ -79,6 +80,9 @@ import io.github.gccammelli.pandy.download
 import io.github.gccammelli.pandy.filamentKey
 import io.github.gccammelli.pandy.guide
 import io.github.gccammelli.pandy.hexColor
+import io.github.gccammelli.pandy.colorHex
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.gccammelli.pandy.uploadPrint
 import io.github.gccammelli.pandy.isSingleSlot
 import io.github.gccammelli.pandy.readPreviewMeshes
@@ -523,7 +527,7 @@ private fun PrepareView(
             SectionTitle("Check printer and build plate type") { help("Printer and build plate") }
             Gap(12.dp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(66.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill)) { PrinterArt(Modifier.fillMaxSize().padding(8.dp), p.info.ams.isNotEmpty(), p.lightOn, amsColors = p.ams.flatMap { it.second }.map { it?.takeIf { spool -> spool.known }?.color?.let(::Color) ?: Color(0xFFDDDDDD) }.take(4)) }
+                Box(Modifier.size(66.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill)) { PrinterArt(Modifier.fillMaxSize().padding(8.dp), p.info.ams.isNotEmpty(), p.lightOn, amsSlots = p.amsSlotArt()) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).clip(CircleShape).background(if (p.online) C.Ok else C.Orange)); Spacer(Modifier.width(6.dp)); T(p.name, 16.sp, weight = FontWeight.Medium) }
@@ -552,7 +556,7 @@ private fun PrepareView(
                     Gap(8.dp)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         spools.forEach { (tray, spool) ->
-                            FilamentChip(spool.type, io.github.gccammelli.pandy.colorHex(spool.color), tray, p, editable, selected = tray == plainTray, opensPicker = false) { pickTray(tray) }
+                            FilamentChip(spool.type, null, tray, p, editable, selected = tray == plainTray, opensPicker = false) { pickTray(tray) }
                         }
                     }
                 }
@@ -676,7 +680,7 @@ private fun HelpQuestion(onClick: () -> Unit) = Box(Modifier.size(30.dp).clickab
 }
 
 @Composable
-private fun FilamentChip(type: String, colour: String, slot: Int, p: Printer, enabled: Boolean, selected: Boolean, opensPicker: Boolean, onClick: () -> Unit) {
+private fun FilamentChip(type: String, colour: String?, slot: Int, p: Printer, enabled: Boolean, selected: Boolean, opensPicker: Boolean, onClick: () -> Unit) {
     val loadedAms = if (slot >= 0) p.ams.asSequence().mapNotNull { (ams, spools) ->
         ams.slotForTrayId(slot)?.let { ams to spools.getOrNull(it) }
     }.firstOrNull() else null
@@ -692,13 +696,23 @@ private fun FilamentChip(type: String, colour: String, slot: Int, p: Printer, en
         loadedAms.first.isSingleSlot() -> "HT"
         else -> "${'A' + loadedAms.first.index - 1}${loadedAms.first.slotForTrayId(slot)!! + 1}"
     }
+    // As in Bambu Handy: the band carries the model's own colour, the dot the loaded spool it prints with, so a pick shows at once.
+    // A plain model (no filament of its own, colour == null) keeps a neutral band: its only colour is the spool's, shown in the dot.
+    val modelColour = colour?.let { Color(hexColor(it)) }
+    val dot = loaded?.color
     Column(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).border(if (selected) 2.dp else 1.dp, if (selected) C.Accent else C.Line, RoundedCornerShape(10.dp))
         .clickable(enabled = enabled, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().height(31.dp).background(C.Sub).padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
-            T(type, 14.sp, Color.White, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(31.dp).background(modelColour ?: C.Sub)
+            .then(if (colour != null) Modifier.semantics { contentDescription = "Model filament ${colorHex(hexColor(colour))}" } else Modifier)
+            .padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+            T(type, 14.sp, modelColour?.let(::readableOn) ?: Color.White, maxLines = 1)
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SpoolDot(Color(hexColor(colour)), 30.dp)
+            // No matching spool: an empty ring, never the model's colour, which would read as a spool that is not there.
+            Box(Modifier.semantics { contentDescription = dot?.let { "Loaded spool ${colorHex(it)}" } ?: "No spool chosen" }) {
+                if (dot != null) SpoolDot(Color(dot), 30.dp)
+                else Box(Modifier.size(30.dp).border(1.5.dp, C.Faint, CircleShape))
+            }
             Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f)) {
                 T(trayLabel, 12.sp, C.Text, FontWeight.Medium)

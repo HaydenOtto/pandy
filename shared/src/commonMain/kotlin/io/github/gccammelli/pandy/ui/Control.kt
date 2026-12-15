@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.Printer
 import io.github.gccammelli.pandy.Repo
+import io.github.gccammelli.pandy.amsSlotArt
 import io.github.gccammelli.pandy.extrude
 import io.github.gccammelli.pandy.move
 import io.github.gccammelli.pandy.selectExtruder
@@ -80,7 +81,7 @@ fun ControlScreen(p: Printer) {
     Page("Device Control", { Nav.back() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
             Box(Modifier.fillMaxWidth().height(200.dp).padding(vertical = 8.dp)) {
-                PrinterArt(Modifier.fillMaxSize().padding(horizontal = 60.dp), ams = p.info.ams.isNotEmpty(), lit = p.lightOn)
+                PrinterArt(Modifier.fillMaxSize().padding(horizontal = 60.dp), ams = p.info.ams.isNotEmpty(), lit = p.lightOn, amsSlots = p.amsSlotArt())
                 if (p.isDualNozzle) {
                     TempChip("nozzle", p.leftNozzle ?: p.nozzle, p.leftNozzleTarget, Modifier.align(Alignment.TopStart), label = "L", background = C.Card)
                     TempChip("nozzle", p.rightNozzle ?: p.nozzle, p.rightNozzleTarget, Modifier.align(Alignment.TopEnd), label = "R", background = C.Card)

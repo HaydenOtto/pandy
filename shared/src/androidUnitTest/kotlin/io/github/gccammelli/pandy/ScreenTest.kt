@@ -1,5 +1,8 @@
 package io.github.gccammelli.pandy
 
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,6 +30,7 @@ import io.github.gccammelli.pandy.ui.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Before
+import androidx.compose.runtime.collectAsState
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -145,6 +149,8 @@ class ScreenTest {
         Nav.tab = 0
         Repo.setShowUnavailable(true)
         Repo.setTimelapseDefault(false)
+        // Repo keeps the first test's storage, so a filament preset one test picks must not leak into the next.
+        st.printers.orEmpty().forEach { Repo.setFilamentPreset(it.serial, emptyMap()) }
     }
 
     private fun show(title: String, content: @Composable () -> Unit) {
@@ -277,6 +283,29 @@ class ScreenTest {
 
     @Test fun devicesShowPrinter() = show(printer.name) { DevicesTab(st, printer) }
     @Test fun controlsShowTemperatures() = show("Device Control") { ControlScreen(printer) }
+    @Test fun deviceControlPicturesTheLoadedAmsColours() {
+        // The demo AMS has white, black and green (#00AE42) spools and an empty slot 4; the picture used to show four white discs.
+        show("Device Control") { ControlScreen(printer) }
+        val originalTheme = ThemeMode.mode
+        try {
+            compose.runOnIdle { Repo.setTheme("dark") }
+            compose.waitForIdle()
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bmp))
+            System.getenv("PANDY_DEVICE_CONTROL_EVIDENCE")?.let { dir ->
+                java.io.File(dir).apply { mkdirs() }.resolve("device-control-ams.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            // Only the printer picture at the top of the screen: the AMS sits above the printer body.
+            val band = view.height / 4
+            val px = IntArray(view.width * band).also { bmp.getPixels(it, 0, view.width, 0, 0, view.width, band) }
+            fun near(c: Int, r: Int, g: Int, b: Int) = kotlin.math.abs(android.graphics.Color.red(c) - r) < 12 &&
+                kotlin.math.abs(android.graphics.Color.green(c) - g) < 12 && kotlin.math.abs(android.graphics.Color.blue(c) - b) < 12
+            assertTrue(px.count { near(it, 0x00, 0xAE, 0x42) } > 20, "the green PETG spool is drawn in its colour")
+            // No pixel check for the black spool: the dark page, cards and printer art are too close to #161616 to tell it
+            // apart (it passed before the fix too). DeviceControlRegressionTest covers every slot state, black included.
+        } finally { compose.runOnIdle { Repo.setTheme(originalTheme) } }
+    }
     @Test fun motionShowsAxes() = show("XYZ") { MotionScreen(printer) }
     @Test fun motionControlsStillWorkWhenThePrinterHasNoCamera() {
         val cameraLess = variant(remove = listOf("camera.camera"), set = arrayOf("sensor.print_status" to entity("idle")))
@@ -442,6 +471,36 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Delete calibration_cube.3mf").performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("This folder is empty").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun aPrinterNamedInPandyShowsThatNameInTheHeaderAndNotification() {
+        // Over LAN an X1 can announce only "X1C-<serial>"; the name set in Pandy wins everywhere Pandy shows the printer.
+        val serial = printer.serial
+        show("Settings") { PrinterSettingsScreen(Repo.state.collectAsState().value.printers!!.single()) } // live, as App passes it
+        compose.onNodeWithText("Device Name").performScrollTo().performClick()
+        compose.onNodeWithText("Name").performTextReplacement("  Workshop X1  ")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        val renamed = Repo.state.value.printers!!.single()
+        assertEquals("Workshop X1", renamed.name)
+        assertEquals("Workshop X1", Repo.printerName(serial))
+        assertTrue(watchText(renamed).startsWith("Workshop X1: "), watchText(renamed))
+        compose.onNodeWithText("Workshop X1").assertExists() // the Device Name row
+        // The live stream rebuilds printers on every event: the name sticks.
+        Repo.start()
+        compose.waitUntil(5_000) { Repo.state.value.printers!!.single() !== renamed }
+        assertEquals("Workshop X1", Repo.state.value.printers!!.single().name)
+        // Stop the stream and wait for it to end, so it can't touch the next test's state.
+        val live = Repo::class.java.getDeclaredField("liveJob").apply { isAccessible = true }.get(Repo) as kotlinx.coroutines.Job?
+        Repo.stop(); runBlocking { live?.join() }
+        // Blank goes back to the printer's own name; an overlong name is cut.
+        Repo.renamePrinter(serial, "   ")
+        kotlin.test.assertNull(Repo.printerName(serial))
+        val own = Repo.state.value.printers!!.single()
+        assertEquals(own["sensor.printer_name"]?.state ?: own.info.name, own.name)
+        Repo.renamePrinter(serial, "x".repeat(80))
+        assertEquals(MAX_PRINTER_NAME, Repo.printerName(serial)!!.length)
+        Repo.renamePrinter(serial, "")
     }
 
     @Test fun printerStorageIsOfferedOnlyWhereThePrinterCanBeBrowsed() {
@@ -1464,6 +1523,48 @@ class ScreenTest {
         compose.onNodeWithText("Load matching filament types",substring=true).performScrollTo().assertExists()
         compose.onNodeWithText("Print current plate").assertIsNotEnabled().performClick()
         org.junit.Assert.assertTrue(commands.isEmpty())
+    }
+
+    @Test fun choosingASpoolShowsItsColourOnTheFilamentCard() {
+        // The card used to keep the model's own colour in its dot, so picking a spool seemed to change nothing.
+        // The test printer: AMS 1 white, black (#161616) PLA, green PETG, empty slot 4; an orange external PLA. A light grey PLA matches the white spool first.
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#F0F0F0"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertExists()
+        compose.onNodeWithText("A1").assertExists()
+        compose.onNodeWithText("A1").performScrollTo().performClick()
+        compose.onNodeWithText("Please select filament").assertExists()
+        compose.onNodeWithText("AMS 1 · slot 2").performClick()
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitForIdle()
+        System.getenv("PANDY_FILAMENT_CARD_EVIDENCE")?.let { path -> compose.runOnIdle {
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            java.io.File(path).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } }
+        compose.onNodeWithContentDescription("Loaded spool #161616").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
+        compose.onNodeWithText("A2").assertExists()
+        compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists() // the model's own colour stays on the band
+        // The drawn colours, not only the descriptions: the dot's centre is the black spool, the band (left of its text) the model's grey.
+        assertEquals(0xFF161616.toInt(), centrePixel("Loaded spool #161616"))
+        assertEquals(0xFFF0F0F0.toInt(), compose.onNodeWithContentDescription("Model filament #F0F0F0", useUnmergedTree = true).captureToImage().toPixelMap().let { it[2, it.height / 2].toArgb() })
+        assertEquals(5, Repo.filamentPreset(st.printers.orEmpty().first().serial)[filamentKey("PLA", "#F0F0F0")]) // the pick (AMS 1 slot 2, tray 5 in the demo printer) is kept as a preset
+    }
+
+    private fun centrePixel(description: String) = compose.onNodeWithContentDescription(description, useUnmergedTree = true).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
+
+    @Test fun aFilamentWithNoMatchingSpoolShowsAnEmptyDotNotTheModelColour() {
+        // No ABS is loaded in the demo AMS: the card must not draw the model's blue as if a blue spool were there.
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["ABS"],"filament_colour":["#0000FF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Model filament #0000FF").assertExists()
+        compose.onNodeWithContentDescription("No spool chosen").assertExists()
+        compose.onNodeWithText("--").assertExists()
+        org.junit.Assert.assertNotEquals(0xFF0000FF.toInt(), centrePixel("No spool chosen")) // the ring's inside is not the model's blue
     }
 
     @Test fun externalSpoolCanBeChosenAndItsPresetPersistsForTheModel() {

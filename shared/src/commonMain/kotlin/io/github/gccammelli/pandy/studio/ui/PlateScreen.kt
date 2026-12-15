@@ -58,7 +58,7 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
             Segmented(listOf("Prepare", "Preview"), if (scene.mode == ViewMode.PREVIEW) 1 else 0, Modifier.align(Alignment.Center),
                 enabled = listOf(true, scene.preview != null)) { scene.mode = if (it == 1) ViewMode.PREVIEW else ViewMode.PREPARE; scene.touch() }
             Box(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) {
-                val canSlice = studio.canSlice && state !is SliceState.Running && scene.outside().isEmpty()
+                val canSlice = studio.canSlice && state !is SliceState.Running && scene.outside().isEmpty() && studio.sequenceProblems().isEmpty()
                 Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (canSlice) C.Accent else C.Track)
                     .clickable(enabled = canSlice) { studio.slice() }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     T("Slice", 15.sp, if (canSlice) C.OnAccent else C.Sub, FontWeight.Medium)
@@ -68,7 +68,8 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
         // Printer, process and filaments.
         Row(Modifier.fillMaxWidth().background(C.Card).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Chip(Icons.Default.Print, studio.printer?.name?.removePrefix("Bambu Lab ")?.replace(" nozzle", "") ?: "Printer") { sheet = "printer" }
+            Chip(Icons.Default.Print, studio.printer?.name?.removePrefix("Bambu Lab ")?.replace(" nozzle", "")
+                ?.let { name -> io.github.gccammelli.pandy.nozzleFlowLabel(studio.nozzleVolumeTypes(), short = true)?.let { "$name · $it" } ?: name } ?: "Printer") { sheet = "printer" }
             Chip(Icons.Default.Layers, studio.process?.name?.substringBefore(" @") ?: "Process") { sheet = "process" }
             studio.filaments.forEachIndexed { i, (f, color) ->
                 Row(Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(C.Fill).clickable { filamentSlot = i; sheet = "filament" }.padding(horizontal = 10.dp),
@@ -91,13 +92,19 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
                 }
             }
             val out = scene.outside()
+            val sequence = studio.sequenceProblems()
             if (out.isNotEmpty() && scene.mode == ViewMode.PREPARE) Banner("${out.size} object${if (out.size > 1) "s are" else " is"} outside the printable area", C.Red, Modifier.align(Alignment.TopCenter))
+            else if (sequence.isNotEmpty() && scene.mode == ViewMode.PREPARE) Banner("Printing one object after another: " + sequence.first() +
+                (if (sequence.size > 1) " (and ${sequence.size - 1} more)" else "") + " Arrange spaces them out and prints the tallest last.", C.Red, Modifier.align(Alignment.TopCenter))
             if (scene.mode == ViewMode.PREVIEW && scene.preview != null) LayerRail(studio, Modifier.align(Alignment.CenterEnd))
             PlateStrip(studio, Modifier.align(Alignment.BottomStart))
             StudioSession.notice?.let { Banner(it, C.Red, Modifier.align(Alignment.TopCenter)) { StudioSession.notice = null } }
             when (state) {
                 is SliceState.Running -> SlicingCard(state, Modifier.align(Alignment.Center)) { studio.cancel() }
-                is SliceState.Failed -> Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
+                is SliceState.Failed -> if (state.pluginUpdate) Column(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
+                    // The plugin is too old for this slice: the update is right here.
+                    UpdateSlicer(state.message, onClose = { studio.state = SliceState.Idle })
+                } else Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
                 else -> {}
             }
         }
@@ -191,9 +198,9 @@ private fun PlatePanel(studio: Studio, nav: StudioNav, onAdd: () -> Unit) {
         QuickSettings(studio, nav)
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             ToolButton(Icons.Default.Add, "Add", C.Accent, onClick = onAdd)
-            ToolButton(Icons.Default.GridView, "Arrange", enabled = studio.scene.objects.isNotEmpty()) { studio.scene.arrange(); studio.invalidate() }
+            ToolButton(Icons.Default.GridView, "Arrange", enabled = studio.scene.objects.isNotEmpty()) { studio.arrange() }
             ToolButton(Icons.Default.Tune, "Settings") { nav.go(StudioScreen.Settings()) }
-            ToolButton(Icons.Default.DeleteSweep, "Clear", C.Red, enabled = studio.scene.objects.isNotEmpty()) { studio.scene.objects.clear(); studio.scene.selected = null; studio.invalidate() }
+            ToolButton(Icons.Default.DeleteSweep, "Clear", C.Red, enabled = studio.scene.objects.isNotEmpty()) { studio.scene.objects.clear(); studio.scene.selected = null; studio.scene.touch(); studio.invalidate() }
         }
     }
     if (confirmDelete) Sheet({ confirmDelete = false }, "Delete plate ${scene.current + 1}?", confirm = "Delete", onConfirm = {
@@ -330,7 +337,7 @@ private fun PreviewPanel(studio: Studio, done: SliceState.Done) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val ready = done.warnings.isEmpty() && done.run.sliced != null && studio.printer != null
             Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (ready) C.Accent else C.Track)
-                .clickable(enabled = ready) { StudioSession.print = StudioPrint(done.run.sliced!!, name, studio.printer!!.name, studio.usedFilaments()) },
+                .clickable(enabled = ready) { StudioSession.print = StudioPrint(done.run.sliced!!, name, studio.printer!!.name, studio.usedFilaments(), done.nozzleVolumeTypes) },
                 contentAlignment = Alignment.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Print, null, Modifier.size(18.dp), tint = if (ready) C.OnAccent else C.Sub); Spacer(Modifier.width(8.dp))

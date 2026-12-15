@@ -19,6 +19,10 @@
 - User-facing pull requests require before-and-after screenshots, or a short video where still images are insufficient. Never claim a simulator, phone, Home Assistant instance or printer test that did not actually run.
 - Preserve compatibility with supported printers, firmware and saved settings. Unknown printer states must remain explicit rather than being silently treated as safe.
 
+## Slicing engines
+
+- Pandy slices with two engines from the slicer plugin, Bambu Studio and OrcaSlicer (`KNOWN_ENGINES` in `Engine.kt`). Every slicing feature must be built and tested on both: real output from each engine's command line, not one engine's results taken for the other's.
+
 ## First-party auto-merge
 
 - For a maintainer-requested or first-party maintenance pull request, add the `first-party-maintenance` label only after applicable non-CI review, emulator, integration and hardware gates have passed. The auto-merge workflow then waits for required CI. Dependabot maintenance is eligible without the label.

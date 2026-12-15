@@ -78,6 +78,23 @@ class PlateObject(val id: Long, name: String, val mesh: Mesh) {
 
     fun worldBounds(): Box = mesh.transformed(transform()).bounds()
 
+    private var footprintMemo: Pair<List<Any>, Pair<List<io.github.gccammelli.pandy.studio.model.P2>, Double>>? = null
+
+    /**
+     * The object's outline on the bed (convex hull of its placed mesh) and its height, for the by-object check. Kept
+     * until the object moves, turns or is scaled: a drag asks for it at every frame.
+     */
+    fun footprint(): Pair<List<io.github.gccammelli.pandy.studio.model.P2>, Double> {
+        val key = listOf(x, y, rotX, rotY, rotZ, scale)
+        footprintMemo?.let { (k, v) -> if (k == key) return v }
+        val placed = mesh.transformed(transform())
+        val p = placed.positions
+        val pts = (0 until placed.vertexCount).map { io.github.gccammelli.pandy.studio.model.P2(p[it * 3].toDouble(), p[it * 3 + 1].toDouble()) }
+        val out = io.github.gccammelli.pandy.studio.model.Planar.hull(pts) to placed.bounds().size.z.toDouble()
+        footprintMemo = key to out
+        return out
+    }
+
     fun copy(newId: Long) = PlateObject(newId, name, mesh).also {
         it.x = x; it.y = y; it.rotX = rotX; it.rotY = rotY; it.rotZ = rotZ; it.scale = scale; it.filament = filament; it.layers = layers
     }
@@ -172,19 +189,38 @@ class Scene {
         touch()
     }
 
-    /** Lays objects out in rows from the bed's front-left corner, 8 mm apart, largest first (a simple arrange). */
-    fun arrange(gap: Float = 8f) {
-        var cx = bed.originX + gap; var cy = bed.originY + gap; var row = 0f
-        for (o in objects.sortedByDescending { it.localBounds().size.let { s -> s.x * s.y } }) {
+    /**
+     * Lays objects out in rows from the bed's front-left corner, [gap] mm apart (8 by default), largest first (a simple
+     * arrange), then centres the layout on the bed.
+     */
+    fun arrange(gap: Float = 8f, inOrder: Boolean = false, rowEndsAfter: (PlateObject) -> Boolean = { false }) {
+        val margin = minOf(gap, 8f)
+        var cx = bed.originX + margin; var cy = bed.originY + margin; var row = 0f
+        // Largest first; or in the plate's order, with a new row after each object [rowEndsAfter] picks.
+        val placing = if (inOrder) objects.toList() else objects.sortedByDescending { it.localBounds().size.let { s -> s.x * s.y } }
+        var breakNext = false
+        for (o in placing) {
             val s = o.localBounds().size
-            if (cx + s.x > bed.originX + bed.width - gap && cx > bed.originX + gap) { cx = bed.originX + gap; cy += row + gap; row = 0f }
+            if ((breakNext || cx + s.x > bed.originX + bed.width - margin) && cx > bed.originX + margin) { cx = bed.originX + margin; cy += row + gap; row = 0f }
             o.x = cx + s.x / 2; o.y = cy + s.y / 2
             cx += s.x + gap; row = maxOf(row, s.y)
+            breakNext = rowEndsAfter(o)
         }
         // Centre the whole layout on the bed.
         val all = objects.map { it.worldBounds() }.reduceOrNull { a, b -> a.union(b) } ?: return
         val dx = bed.centerX - all.center.x; val dy = bed.centerY - all.center.y
         objects.forEach { it.x += dx; it.y += dy }
+        touch()
+    }
+
+    /**
+     * Puts the plate's objects in print order for printing one after another: lowest first, so each is shorter than
+     * what prints after it and the tallest prints last (the order the slicer gets them in is the order they print).
+     */
+    fun orderByHeight() {
+        val sorted = objects.sortedBy { it.worldBounds().size.z }
+        if (sorted == objects.toList()) return
+        Snapshot.withMutableSnapshot { objects.clear(); objects.addAll(sorted) }
         touch()
     }
 

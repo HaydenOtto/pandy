@@ -44,8 +44,12 @@ class StudioNav {
     fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
 }
 
-/** A sliced plate, ready for the printer: the file, the printer preset it was sliced for and the filaments it uses. */
-class StudioPrint(val file: ByteArray, val name: String, val printer: String, val filaments: List<Map<String, String>>)
+/**
+ * A sliced plate, ready for the printer: the file, the printer preset it was sliced for and the filaments it uses.
+ * [nozzleVolumeTypes]: the nozzle flow types it was sliced for, left first (null: Standard nozzles).
+ */
+class StudioPrint(val file: ByteArray, val name: String, val printer: String, val filaments: List<Map<String, String>>,
+                  val nozzleVolumeTypes: List<String>? = null)
 
 /** The Studio tab's state, kept while the user is on Pandy's other tabs: the plate, where they were, files to open. */
 object StudioSession {
@@ -57,6 +61,14 @@ object StudioSession {
     private val pendingPlates = mutableMapOf<String, Int>()
     /** The sliced plate the print sheet is showing. */
     var print by mutableStateOf<StudioPrint?>(null)
+    /** A newer slicer plugin than the installed one, found when Studio opened ([checkPluginUpdate]). */
+    var pluginUpdate by mutableStateOf<PluginDownload?>(null)
+    /** Whether this Pandy session has looked for one: once is enough. */
+    var pluginChecked = false
+    /** The version an update was handed to Android's installer for, until it is installed. */
+    var pluginInstalling by mutableStateOf<String?>(null)
+    /** Counts handoffs to Android's installer, so each one is watched afresh. */
+    var pluginAttempt by mutableStateOf(0)
     var notice by mutableStateOf<String?>(null)
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
 
@@ -150,7 +162,7 @@ object StudioSession {
     /** Back inside the tab; false at its first screen. */
     fun back(): Boolean = nav.back()
 
-    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; nav.stack.clear(); nav.stack += StudioScreen.Home }
+    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; pluginUpdate = null; pluginChecked = false; pluginInstalling = null; pluginAttempt = 0; nav.stack.clear(); nav.stack += StudioScreen.Home }
 }
 
 /** Lets the user pick models and adds them to the plate being edited; a file that can't be opened is reported, the rest still open. */
@@ -236,8 +248,19 @@ fun StudioTab(p: Printer) {
         GetSlicer()
         return
     }
-    val studio = remember { StudioSession.start(host, printerPreset(p.model, p.state("sensor.nozzle_diameter"))) }
+    val preset = printerPreset(p.model, p.state("sensor.nozzle_diameter"))
+    val studio = remember { StudioSession.start(host, preset) }
+    // Slices for the connected printer's nozzles: a High Flow nozzle needs a plate sliced for it, or the printer refuses it.
+    // An unreported nozzle size isn't taken for 0.4 mm here.
+    val known = preset.takeIf { p.state("sensor.nozzle_diameter") != null }
+    val flow = io.github.gccammelli.pandy.nozzleFlows(p)
+    LaunchedEffect(studio, known, flow, p.serial) { studio.setConnectedNozzles(known, flow, p.serial) }
     val nav = StudioSession.nav
+    LaunchedEffect(Unit) {
+        // An update installed while Studio was away: its offer goes, and so does the failure it was for.
+        reconcilePluginUpdate(ui)
+        checkPluginUpdate(ui)
+    }
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }
     CompositionLocalProvider(LocalPlatform provides host) {
         AnimatedContent(nav.current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "studio") { s ->
