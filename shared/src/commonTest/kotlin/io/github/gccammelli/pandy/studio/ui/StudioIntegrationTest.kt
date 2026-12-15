@@ -378,6 +378,8 @@ class StudioIntegrationTest {
         assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "hardened_steel")))
         assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "high_flow_hardened_steel", "sensor.nozzle_diameter" to "0.2")))
         assertNull(nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "unknown")))
+        assertNull(nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "high_flow_hardened_steel", "sensor.nozzle_diameter" to "unavailable")),
+            "without its size a High Flow nozzle might be a 0.2 mm one, sliced as Standard")
         assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1E", "sensor.nozzle_type" to "high_flow_hardened_steel")))
         assertNull(nozzleVolumeTypes(printer("H2C", "sensor.left_nozzle_type" to "high_flow_hardened_steel", "sensor.right_nozzle_type" to "hardened_steel")))
     }

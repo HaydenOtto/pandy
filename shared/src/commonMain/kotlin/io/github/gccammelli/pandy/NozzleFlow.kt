@@ -37,8 +37,12 @@ fun nozzleFlows(p: Printer): List<String?>? {
     val model = p.model.uppercase()
     if (model.startsWith("H2C")) return null
     if (model.startsWith("X1E")) return listOf(STANDARD_FLOW)
-    fun flow(type: String?, diameter: String?): String? =
-        if (diameter?.toDoubleOrNull() == 0.2) STANDARD_FLOW else nozzleFlowType(type)
+    // Without its size a nozzle's flow is unknown too: a 0.2 mm one is sliced as Standard whatever its type.
+    fun flow(type: String?, diameter: String?): String? = when (diameter?.toDoubleOrNull()) {
+        null -> null
+        0.2 -> STANDARD_FLOW
+        else -> nozzleFlowType(type)
+    }
     if (!isDualNozzleModel(p.model)) return listOf(flow(p.state("sensor.nozzle_type"), p.state("sensor.nozzle_diameter")))
     val diameter = p.state("sensor.nozzle_diameter")
     return listOf("left", "right").map { side -> flow(p.state("sensor.${side}_nozzle_type"), p.state("sensor.${side}_nozzle_diameter") ?: diameter) }
