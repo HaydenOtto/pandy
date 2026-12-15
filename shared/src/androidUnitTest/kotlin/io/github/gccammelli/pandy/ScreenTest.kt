@@ -1,5 +1,8 @@
 package io.github.gccammelli.pandy
 
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1545,8 +1548,13 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
         compose.onNodeWithText("A2").assertExists()
         compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists() // the model's own colour stays on the band
+        // The drawn colours, not only the descriptions: the dot's centre is the black spool, the band (left of its text) the model's grey.
+        assertEquals(0xFF161616.toInt(), centrePixel("Loaded spool #161616"))
+        assertEquals(0xFFF0F0F0.toInt(), compose.onNodeWithContentDescription("Model filament #F0F0F0", useUnmergedTree = true).captureToImage().toPixelMap().let { it[2, it.height / 2].toArgb() })
         assertEquals(5, Repo.filamentPreset(st.printers.orEmpty().first().serial)[filamentKey("PLA", "#F0F0F0")]) // the pick (AMS 1 slot 2, tray 5 in the demo printer) is kept as a preset
     }
+
+    private fun centrePixel(description: String) = compose.onNodeWithContentDescription(description, useUnmergedTree = true).captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2].toArgb() }
 
     @Test fun aFilamentWithNoMatchingSpoolShowsAnEmptyDotNotTheModelColour() {
         // No ABS is loaded in the demo AMS: the card must not draw the model's blue as if a blue spool were there.
@@ -1556,6 +1564,7 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Model filament #0000FF").assertExists()
         compose.onNodeWithContentDescription("No spool chosen").assertExists()
         compose.onNodeWithText("--").assertExists()
+        org.junit.Assert.assertNotEquals(0xFF0000FF.toInt(), centrePixel("No spool chosen")) // the ring's inside is not the model's blue
     }
 
     @Test fun externalSpoolCanBeChosenAndItsPresetPersistsForTheModel() {
