@@ -184,16 +184,20 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
     }
 
     /**
-     * The printer Pandy is connected to: its preset ([io.github.gccammelli.pandy.printerPreset]) and nozzle flow types
-     * ([io.github.gccammelli.pandy.nozzleVolumeTypes], null when not reported). A plate for that preset is sliced for those nozzles.
+     * The printer Pandy is connected to ([printer]: its serial): its preset ([io.github.gccammelli.pandy.printerPreset], null
+     * while its nozzle size is unreported) and the flow type of each nozzle ([io.github.gccammelli.pandy.nozzleFlows], null
+     * for one that hasn't said). A plate for that preset is sliced for those nozzles.
      */
-    fun setConnectedNozzles(preset: String?, types: List<String>?, printer: String? = null) {
-        // A printer that stops reporting (offline, reconnecting) keeps its last nozzles: the slice isn't thrown away for it.
-        // Another printer of the same model doesn't inherit them.
-        val c = connected
-        if (types == null && c != null && c.preset == preset && c.printer == printer) return
+    fun setConnectedNozzles(preset: String?, types: List<String?>?, printer: String? = null) {
+        // A printer that stops reporting (offline, reconnecting) keeps what it said last: the slice isn't thrown away for
+        // it, and a nozzle that did report still counts. Another printer of the same model doesn't inherit them.
+        val last = connected?.takeIf { printer != null && it.printer == printer }
+        val p = preset ?: last?.preset // its nozzle size unreported: the last preset stays
+        val kept = last?.takeIf { it.preset == p }?.types // what it said last for that preset
+        val next = if (types == null) kept
+            else types.mapIndexed { i, t -> t ?: kept?.takeIf { it.size == types.size }?.get(i) }.takeIf { null !in it }?.filterNotNull()
         val before = nozzleVolumeTypes()
-        connected = preset?.let { Connected(printer, it, types) }
+        connected = p?.let { Connected(printer, it, next) }
         if (nozzleVolumeTypes() != before) invalidate()
     }
 

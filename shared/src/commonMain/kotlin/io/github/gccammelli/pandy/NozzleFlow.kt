@@ -30,18 +30,18 @@ private val STANDARD_NOZZLES = setOf("stainless_steel", "hardened_steel", "tungs
  * `nozzle_volume_type`), or null when the printer hasn't said (or Pandy doesn't slice for its nozzles: the H2C's
  * nozzle rack). Like Bambu Studio's "sync extruders", a 0.2 mm nozzle and the X1E are always Standard.
  */
-fun nozzleVolumeTypes(p: Printer): List<String>? {
+fun nozzleVolumeTypes(p: Printer): List<String>? = nozzleFlows(p)?.takeIf { null !in it }?.filterNotNull()
+
+/** [nozzleVolumeTypes] side by side, null for a nozzle that hasn't said; null for a printer Pandy doesn't slice for (H2C). */
+fun nozzleFlows(p: Printer): List<String?>? {
     val model = p.model.uppercase()
     if (model.startsWith("H2C")) return null
     if (model.startsWith("X1E")) return listOf(STANDARD_FLOW)
     fun flow(type: String?, diameter: String?): String? =
         if (diameter?.toDoubleOrNull() == 0.2) STANDARD_FLOW else nozzleFlowType(type)
-    return if (isDualNozzleModel(p.model)) {
-        val diameter = p.state("sensor.nozzle_diameter")
-        listOf("left", "right").map { side ->
-            flow(p.state("sensor.${side}_nozzle_type"), p.state("sensor.${side}_nozzle_diameter") ?: diameter) ?: return null
-        }
-    } else listOf(flow(p.state("sensor.nozzle_type"), p.state("sensor.nozzle_diameter")) ?: return null)
+    if (!isDualNozzleModel(p.model)) return listOf(flow(p.state("sensor.nozzle_type"), p.state("sensor.nozzle_diameter")))
+    val diameter = p.state("sensor.nozzle_diameter")
+    return listOf("left", "right").map { side -> flow(p.state("sensor.${side}_nozzle_type"), p.state("sensor.${side}_nozzle_diameter") ?: diameter) }
 }
 
 /** [nozzleFlowLabel], "Standard" for standard nozzles only. */

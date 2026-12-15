@@ -82,7 +82,7 @@ abstract class EngineNozzleFlowTest(private val engineId: String, env: String) {
             }
             val p = pb.command(listOf(cli!!.path) + job.arguments().let { it.dropLast(1) + extra + it.last() } + listOf("--outputdir", dir.path)).directory(dir)
                 .redirectErrorStream(true).redirectOutput(File(dir, "log.txt")).start()
-            assertTrue(p.waitFor(10, TimeUnit.MINUTES), "the slicer finished")
+            try { assertTrue(p.waitFor(10, TimeUnit.MINUTES), "the slicer finished") } finally { if (p.isAlive) p.destroyForcibly().waitFor() }
             val out = File(dir, SliceJob.OUTPUT).takeIf { it.isFile }?.readBytes()
             val outcome = SliceOutcome.parse(File(dir, "result.json").takeIf { it.isFile }?.readText())
             return SliceRun(outcome, p.exitValue(), out, System.currentTimeMillis() - started, File(dir, "log.txt").readLines().takeLast(40), dir)
@@ -146,7 +146,7 @@ abstract class EngineNozzleFlowTest(private val engineId: String, env: String) {
         val (s, host) = studio(printer, process, filaments)
         // Two filaments: one on each extruder, so both nozzles' variants are sliced.
         if (filaments == 2) { s.set("filament_map_mode", Setting.One("Manual")); s.set("filament_map", Setting.Many(listOf("1", "2"))) }
-        s.setConnectedNozzles(printer, types)
+        s.setConnectedNozzles(printer, types, "desktop")
         val done = s.sliceNow() as? SliceState.Done ?: fail("slice: ${s.state}")
         val expected = types ?: List(types?.size ?: ((s.printer!!["nozzle_diameter"] as? Setting.Many)?.values?.size ?: 1)) { "Standard" }
         val sent = host.jobs.last().nozzleVolumeTypes

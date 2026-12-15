@@ -112,15 +112,26 @@ class StudioNozzleFlowTest {
     }
 
     @Test fun newNozzlesMakeTheSliceStaleButAPrinterThatStopsReportingDoesNot() = studio {
-        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"), "A")
         assertIs<SliceState.Done>(sliced())
-        setConnectedNozzles(x2d, null) // offline: the last nozzles stay
+        setConnectedNozzles(x2d, null, "A") // offline: the last nozzles stay
         assertIs<SliceState.Done>(state)
         assertEquals(listOf("High Flow", "High Flow"), nozzleVolumeTypes())
-        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
+        setConnectedNozzles(null, listOf("High Flow", null), "A") // nozzle size and one type unreported: still the same
         assertIs<SliceState.Done>(state)
-        setConnectedNozzles(x2d, listOf("Standard", "High Flow"))
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"), "A")
+        assertIs<SliceState.Done>(state)
+        // One nozzle reports a change while the other is quiet: that change counts.
+        setConnectedNozzles(x2d, listOf("Standard", null), "A")
         assertEquals(SliceState.Idle, state)
+        assertEquals(listOf("Standard", "High Flow"), nozzleVolumeTypes(), "the new Standard, and the High Flow the other said before")
+        assertEquals(listOf("--nozzle-volume-type", "Standard,High Flow"), job()!!.arguments().let { it.subList(4, 6) })
+        // Without a serial nothing is kept.
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
+        setConnectedNozzles(x2d, null)
+        assertNull(nozzleVolumeTypes())
+        setConnectedNozzles(null, null, "B")
+        assertNull(nozzleVolumeTypes())
     }
 
     @Test fun aNozzleTheProfileHasNoSettingsForIsRefusedBeforeSlicing() = studio {
@@ -217,7 +228,7 @@ class StudioNozzleFlowTest {
         setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
         assertEquals(SliceState.Failed("Your printer has High Flow nozzles, and this version of the Pandy slicer plugin only slices for Standard ones. " +
             "Update the Pandy slicer plugin and slice again."), sliced())
-        setConnectedNozzles(x2d, null); setConnectedNozzles(null, null)
+        setConnectedNozzles(null, null)
         assertEquals(SliceState.Failed("Unsupported editor job field."), sliced(), "a job without them: the plugin's own words")
     }
 }

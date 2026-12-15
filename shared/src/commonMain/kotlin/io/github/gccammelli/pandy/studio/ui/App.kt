@@ -243,8 +243,10 @@ fun StudioTab(p: Printer) {
     val preset = printerPreset(p.model, p.state("sensor.nozzle_diameter"))
     val studio = remember { StudioSession.start(host, preset) }
     // Slices for the connected printer's nozzles: a High Flow nozzle needs a plate sliced for it, or the printer refuses it.
-    val flow = io.github.gccammelli.pandy.nozzleVolumeTypes(p)
-    LaunchedEffect(studio, preset, flow, p.serial) { studio.setConnectedNozzles(preset, flow, p.serial) }
+    // An unreported nozzle size isn't taken for 0.4 mm here.
+    val known = preset.takeIf { p.state("sensor.nozzle_diameter") != null }
+    val flow = io.github.gccammelli.pandy.nozzleFlows(p)
+    LaunchedEffect(studio, known, flow, p.serial) { studio.setConnectedNozzles(known, flow, p.serial) }
     val nav = StudioSession.nav
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }
     CompositionLocalProvider(LocalPlatform provides host) {
