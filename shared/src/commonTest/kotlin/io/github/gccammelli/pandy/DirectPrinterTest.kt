@@ -253,6 +253,9 @@ class DirectPrinterTest {
             // temperature changes sent with Home Assistant's entity IDs.
             for (service in listOf("number/set_value","button/press","fan/turn_on","fan/turn_off","fan/set_percentage"))
                 assertEquals(DirectPrinter.UNKNOWN_CONTROL, assertFailsWith<ApiException>(service) { printer.command(service,"entity_id" to "missing") }.message)
+            // A control the printer has, used with the wrong service, is refused the same way.
+            for (service in listOf("number/set_value","button/press","fan/turn_on"))
+                assertEquals(DirectPrinter.UNKNOWN_CONTROL, assertFailsWith<ApiException>(service) { printer.command(service,"entity_id" to id("chamber_light")) }.message)
             assertEquals(count,link.sent.size)
             printer.command("fan/turn_on","entity_id" to id("cooling_fan"))
             assertEquals("M106 P1 S255\n",link.sent.last().o("print")!!.s("param"))

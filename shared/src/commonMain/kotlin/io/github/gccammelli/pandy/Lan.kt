@@ -907,6 +907,8 @@ class DirectPrinter(
     /** Waits (up to 15 s) for the printer's first full report, so the registry lists the AMS and spools it has. */
     /** The printer's first status report since connecting; a failed attempt is replaced on the next one, so it is never failed for good. */
     @kotlin.concurrent.Volatile private var firstReport = CompletableDeferred<Unit>()
+    /** The current connection attempt has had a status report (cleared when an attempt starts or the printer stops). */
+    @kotlin.concurrent.Volatile private var reported = false
     private var running: Job? = null
     private var onReport: (() -> Unit)? = null
 
@@ -917,6 +919,7 @@ class DirectPrinter(
             while (isActive) {
                 // Each attempt has its own signal: a failed one must not stay failed, and a stopped one can't touch the next.
                 val first = firstReport.takeUnless { it.isCancelled } ?: CompletableDeferred<Unit>().also { firstReport = it }
+                reported = false
                 val l = linkFactory(config)
                 link = l
                 try {
@@ -929,7 +932,7 @@ class DirectPrinter(
                         if (msg.o("print") == null && msg.o("info") == null) return@run
                         report = mergeReport(report, msg)
                         lastReport = Clock.System.now().toEpochMilliseconds()
-                        if (msg.o("print")?.str("command") == "push_status") { first.complete(Unit); checkJob() }
+                        if (msg.o("print")?.str("command") == "push_status") { reported = true; first.complete(Unit); checkJob() }
                         onReport?.invoke()
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -946,6 +949,9 @@ class DirectPrinter(
 
     fun stop() {
         running?.cancel(); running = null
+        // The next start waits for a report from its own connection, not the one just stopped.
+        reported = false
+        if (firstReport.isCompleted) firstReport = CompletableDeferred()
         camJob?.cancel(); camJob = null; frame = null
     }
 
@@ -1002,6 +1008,9 @@ class DirectPrinter(
 
     private fun rowOf(entityId: String?) = rows.firstOrNull { it.id == entityId }
 
+    /** This printer's connection is up and has sent a status report since it (re)started. */
+    override val ready get() = link != null && reported
+
     /** The row a control names; an entity this printer doesn't have is an error, never a silent no-op. */
     private fun knownRow(entityId: String?) = rowOf(entityId) ?: throw ApiException(UNKNOWN_CONTROL)
 
@@ -1010,6 +1019,8 @@ class DirectPrinter(
         if (path == "/api/bambu_lab/ensure_cache_file") return """{"status":"present"}""" // it's read from the printer, so it's there
         val d = json.parseToJsonElement(body).jsonObject
         val target = d.s("entity_id")
+        // A command addressed to another device (one from Home Assistant's registry) is never sent to this printer.
+        d.s("device_id")?.let { if (!it.startsWith("${config.serial}_")) throw ApiException(UNKNOWN_CONTROL) }
         when (val service = path.removePrefix("/api/services/")) {
             "light/turn_on", "light/turn_off" -> publish(buildJsonObject {
                 putJsonObject("system") {
@@ -1020,12 +1031,9 @@ class DirectPrinter(
             })
             "number/set_value" -> {
                 val v = d.s("value")?.toDoubleOrNull()?.toInt() ?: 0
-                when (knownRow(target).key) {
-                    "target_nozzle_temperature" -> gcode("M104 S$v\n")
-                    "target_left_nozzle_temperature" -> gcode("M104 T1 S$v\n")
-                    "target_right_nozzle_temperature" -> gcode("M104 T0 S$v\n")
-                    "target_bed_temperature" -> setBed(v)
-                }
+                val key = knownRow(target).key
+                if (key == "target_bed_temperature") setBed(v)
+                else gcode("${NOZZLE_TARGETS[key] ?: throw ApiException(UNKNOWN_CONTROL)}S$v\n")
             }
             "select/select_option" -> {
                 val lvl = when (d.s("option")) { "silent" -> 1; "sport" -> 3; "ludicrous" -> 4; else -> 2 }
@@ -1034,12 +1042,10 @@ class DirectPrinter(
             "fan/set_percentage", "fan/turn_on", "fan/turn_off" -> {
                 val pct = if (service == "fan/turn_off") 0 else d.s("percentage")?.toIntOrNull() ?: 100
                 // No entity names the part fan; one the printer doesn't have is an error (it used to turn on the part fan).
-                val fan = if (target == null) 1 else when (knownRow(target).key) { "aux_fan" -> 2; "chamber_fan" -> 3; "cooling_fan" -> 1; else -> throw ApiException(UNKNOWN_CONTROL) }
+                val fan = if (target == null) 1 else FAN_INDEX[knownRow(target).key] ?: throw ApiException(UNKNOWN_CONTROL)
                 gcode("M106 P$fan S${(pct * 255 / 100.0).roundToInt()}\n")
             }
-            "button/press" -> when (knownRow(target).key) {
-                "pause" -> publish(printCmd("pause")); "resume" -> publish(printCmd("resume")); "stop" -> publish(printCmd("stop"))
-            }
+            "button/press" -> publish(printCmd(knownRow(target).key.takeIf { it in PRINT_BUTTONS } ?: throw ApiException(UNKNOWN_CONTROL)))
             "bambu_lab/skip_objects" -> {
                 val ids = d.s("objects").orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }
                 publish(printCmd("skip_objects") { JsonObject(this + ("obj_list" to JsonArray(ids.map { JsonPrimitive(it) }))) })
@@ -1195,6 +1201,12 @@ class DirectPrinter(
 
     companion object {
         const val NEEDS_HA = "This needs Home Assistant: Me › Settings › Home Assistant."
+        /** The G-code prefix setting each nozzle target (the value and newline follow). */
+        private val NOZZLE_TARGETS = mapOf("target_nozzle_temperature" to "M104 ", "target_left_nozzle_temperature" to "M104 T1 ",
+            "target_right_nozzle_temperature" to "M104 T0 ")
+        /** M106's P index for each fan. */
+        private val FAN_INDEX = mapOf("cooling_fan" to 1, "aux_fan" to 2, "chamber_fan" to 3)
+        private val PRINT_BUTTONS = setOf("pause", "resume", "stop")
         /** A control the printer doesn't recognise (for example one named by Home Assistant's registry). */
         const val UNKNOWN_CONTROL = "This control isn't available on the printer right now. Try again in a moment."
     }

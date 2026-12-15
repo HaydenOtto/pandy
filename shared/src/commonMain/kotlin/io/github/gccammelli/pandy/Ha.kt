@@ -62,6 +62,8 @@ private val EMPTY = JsonObject(emptyMap())
 /** Home Assistant's API: real HTTP, or [FakeHomeAssistant] for the demo. */
 interface HaBackend {
     val base: String
+    /** Whether this backend's connection can take commands now (a direct printer: connected and reporting). */
+    val ready: Boolean get() = true
     suspend fun get(path: String): String
     suspend fun post(path: String, body: String): String
     /** Raw bytes (pictures through Home Assistant's image and camera proxies). */
@@ -155,23 +157,22 @@ internal class PreferPrimaryBackend(
     private val primary: HaBackend,
     private val fallback: HaBackend,
     private val retryMs: Long = 60_000,
+    private val clock: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : HaBackend {
     @kotlin.concurrent.Volatile private var fellBackAt = 0L
     @kotlin.concurrent.Volatile private var onFallback = false
     internal val usingPrimary get() = !onFallback
     override val base get() = if (onFallback) fallback.base else primary.base
 
-    private fun now() = kotlin.time.Clock.System.now().toEpochMilliseconds()
+    private fun now() = clock()
 
     private fun useFallback() {
-        if (onFallback) return
         fellBackAt = now() // before the flag, so whoever sees the flag sees this fall back's time
         onFallback = true
-        (primary as? DirectPrinter)?.stop()
+        stopPrimary()
     }
 
-    /** A failure that says nothing about the connection: the backend is fine, the request isn't. */
-    private fun ApiException.isRequestError() = message == DirectPrinter.NEEDS_HA || message == DirectPrinter.UNKNOWN_CONTROL
+    private fun stopPrimary() = (primary as? DirectPrinter)?.stop()
 
     private suspend fun <T> read(block: suspend HaBackend.() -> T): T {
         if (onFallback) return fallback.block()
@@ -181,7 +182,6 @@ internal class PreferPrimaryBackend(
             throw e
         } catch (e: ApiException) {
             if (e.message == DirectPrinter.NEEDS_HA) fallback.block()
-            else if (e.isRequestError()) throw e
             else { useFallback(); fallback.block() }
         } catch (e: Exception) {
             useFallback(); fallback.block()
@@ -196,9 +196,10 @@ internal class PreferPrimaryBackend(
         // it is being asked still go to the fallback whose IDs the app holds.
         if (onFallback && now() - fellBackAt >= retryMs && commands.any { it.s("type") == "config/entity_registry/list" }) {
             val fromPrimary = try { primary.ws(commands) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (fromPrimary != null) { onFallback = false; return fromPrimary }
+            // Only a printer whose current connection has answered: a registry alone can come from before it stopped.
+            if (fromPrimary != null && primary.ready) { onFallback = false; return fromPrimary }
             fellBackAt = now() // still down: the next try is another retry time away
-            (primary as? DirectPrinter)?.stop()
+            stopPrimary()
         }
         return read { ws(commands) }
     }
@@ -228,7 +229,8 @@ internal class PreferPrimaryBackend(
             throw e
         } catch (e: ApiException) {
             if (e.message == DirectPrinter.NEEDS_HA) fallback.post(path, body)
-            else if (e.isRequestError()) throw e
+            // An entity or device the printer doesn't have says nothing about the connection: no fall back.
+            else if (e.message == DirectPrinter.UNKNOWN_CONTROL) throw e
             else { useFallback(); throw e }
         } catch (e: Exception) {
             useFallback(); throw e // Retrying a printer command could send it twice.
