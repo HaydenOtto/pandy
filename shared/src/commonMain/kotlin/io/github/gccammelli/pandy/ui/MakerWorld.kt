@@ -744,7 +744,7 @@ private fun PreviewView(p: Printer, project: Project, plate: Int, auto: List<Int
     var colors by remember { mutableStateOf(false) }
     val modelColors = project.filaments.map { (_, colour) -> hexColor(colour) }
     fun spoolColor(slot: Int): Long? = when {
-        slot == 254 || slot == 255 -> p.externalSpool(slot)?.takeIf { it.known }?.color
+        slot >= 254 -> p.externalSpool(slot)?.takeIf { it.known }?.color // 254, 255: externalSpool resolves only those
         slot >= 0 -> p.ams.asSequence().mapNotNull { (ams, spools) ->
             ams.slotForTrayId(slot)?.let { spools.getOrNull(it)?.takeIf { spool -> spool.known }?.color }
         }.firstOrNull()

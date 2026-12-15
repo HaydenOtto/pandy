@@ -105,7 +105,13 @@ fun studioTrays(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool> = 
 fun studioPicksHold(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool>): Boolean {
     val loaded = p.loadedSpools()
     val trays = studioTrays(print, p, picked)
-    return picked.all { (i, c) -> trays.getOrNull(i) == c.tray && loaded.any { it.first == c.tray && it.second.type == c.type && it.second.color == c.color } }
+    val held = loaded.map { (tray, s) -> PickedSpool(tray, s.type, s.color) }
+    return picked.all { (i, c) -> trays.getOrNull(i) == c.tray && c in held }
+}
+
+/** Throws the "filament has changed" error a send stops with unless [studioPicksHold]. */
+fun requireStudioPicks(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool>) {
+    if (!studioPicksHold(print, p, picked)) throw ApiException("The loaded filament has changed. Review the print and try again.")
 }
 
 /** The printer's tray for each of the file's filament slots (-1 for slots the plate doesn't use), or null if a spool is missing. */
@@ -131,7 +137,7 @@ suspend fun sendStudioPrint(print: StudioPrint, serial: String, lan: LanConfig, 
         val live = Repo.state.value.printers?.firstOrNull { it.serial == serial } ?: throw ApiException("The printer is no longer connected.")
         studioPrintBlock(print, live)?.let { throw ApiException(it) }
         // A chosen spool that is gone or replaced is never swapped for a matched one without the user seeing it.
-        if (!studioPicksHold(print, live, picked)) throw ApiException("The loaded filament has changed. Review the print and try again.")
+        requireStudioPicks(print, live, picked)
         return live to (studioMapping(print, live, picked) ?: throw ApiException("Load a matching filament before printing."))
     }
     val (_, planned) = ready()
