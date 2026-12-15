@@ -365,25 +365,30 @@ class StudioIntegrationTest {
         } finally { Repo.state.value = before }
     }
 
-    @Test fun aPickThatHoldsGetsPastTheChecksToTheUpload() = runBlocking {
-        // Both holders loaded with orange PLA, Ext 2 picked for a PETG plate: the checks pass and the send reaches the upload.
+    @Test fun aPickThatHoldsIsUploadedAndRecheckedBeforeTheStart() = runBlocking {
+        // Both holders loaded with orange PLA, Ext 2 picked for a PETG plate: the checks pass and the plate is uploaded.
+        // While it uploads Ext 2 is emptied, so the recheck after the upload refuses the start.
         val orange = """{"type":"PLA","color":"#FF8000"}"""
         val now = externalOnly("sensor.ext1" to orange, "sensor.ext2" to orange)
+        val emptied = externalOnly("sensor.ext1" to orange, "sensor.ext2" to """{"type":"","empty":"true"}""")
         val print = plate(filament(1, "PETG", "#000000"))
         val pick = mapOf(0 to PickedSpool(255, "PLA", 0xFFFF8000))
         assertEquals(listOf(255), studioMapping(print, now, pick))
-        class Uploaded : RuntimeException("upload reached")
-        var uploads = 0
+        val before = Repo.state.value
+        val uploads = mutableListOf<String>()
         val storage = object : io.github.gccammelli.pandy.PrinterStorage {
             override suspend fun list(dir: String) = emptyList<io.github.gccammelli.pandy.FileEntry>()
             override suspend fun read(path: String, offset: Long, length: Int) = ByteArray(0)
-            override suspend fun write(path: String, data: ByteArray, progress: (Float) -> Unit) { uploads++; throw Uploaded() }
+            override suspend fun write(path: String, data: ByteArray, progress: (Float) -> Unit) {
+                uploads += path
+                Repo.state.value = before.copy(printers = listOf(emptied))
+            }
         }
-        val before = Repo.state.value
         Repo.state.value = before.copy(printers = listOf(now))
         try {
-            assertFailsWith<Uploaded> { sendStudioPrint(print, now.serial, LanConfig("172.20.0.5", now.serial, "code", "X1C"), false, false, false, pick) { storage } }
-            assertTrue(uploads > 0)
+            val e = assertFailsWith<ApiException> { sendStudioPrint(print, now.serial, LanConfig("172.20.0.5", now.serial, "code", "X1C"), false, false, false, pick) { storage } }
+            assertEquals(1, uploads.size)
+            assertEquals("The loaded filament has changed. Review the print and try again.", e.message)
         } finally { Repo.state.value = before }
     }
 
