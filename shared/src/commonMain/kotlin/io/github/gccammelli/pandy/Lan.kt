@@ -932,7 +932,7 @@ class DirectPrinter(
                         if (msg.o("print") == null && msg.o("info") == null) return@run
                         report = mergeReport(report, msg)
                         lastReport = Clock.System.now().toEpochMilliseconds()
-                        if (msg.o("print")?.str("command") == "push_status") { reported = true; first.complete(Unit); checkJob() }
+                        if (msg.o("print")?.str("command") == "push_status") { if (link === l) reported = true; first.complete(Unit); checkJob() } // a late report from an old attempt doesn't count
                         onReport?.invoke()
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
