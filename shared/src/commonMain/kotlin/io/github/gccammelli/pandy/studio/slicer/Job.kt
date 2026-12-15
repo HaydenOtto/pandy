@@ -66,7 +66,9 @@ data class SliceJob(
      */
     fun checkNozzles(library: PresetLibrary) {
         val types = nozzleVolumeTypes ?: return
-        val diameters = requireNotNull(library.preset(printer)) { "Missing slicer preset: $printer" }.values["nozzle_diameter"]
+        // The effective count: an override of nozzle_diameter changes what the engine slices for.
+        val diameters = processOverrides["nozzle_diameter"] ?: printerIncludes["nozzle_diameter"]
+            ?: requireNotNull(library.preset(printer)) { "Missing slicer preset: $printer" }.values["nozzle_diameter"]
         val extruders = (diameters as? Setting.Many)?.values?.size ?: 1
         require(types.size == extruders) { "The nozzle volume types don't match the printer's $extruders extruder(s)." }
     }
