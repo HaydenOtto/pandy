@@ -187,6 +187,9 @@ fun StepButton(icon: ImageVector, enabled: Boolean, desc: String? = null, backgr
         Icon(icon, desc, Modifier.size(18.dp), tint = if (enabled) C.Text else C.Faint)
     }
 
+/** Black or white, whichever reads on [background] (a filament colour, say). */
+fun readableOn(background: Color) = if (.299f * background.red + .587f * background.green + .114f * background.blue > .6f) Color.Black else Color.White
+
 /** A circular filament colour swatch with an optional thin border. */
 @Composable
 fun SpoolDot(color: Color, size: Dp = 18.dp, bordered: Boolean = true) =

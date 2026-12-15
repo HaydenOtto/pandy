@@ -80,6 +80,9 @@ import io.github.gccammelli.pandy.download
 import io.github.gccammelli.pandy.filamentKey
 import io.github.gccammelli.pandy.guide
 import io.github.gccammelli.pandy.hexColor
+import io.github.gccammelli.pandy.colorHex
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.github.gccammelli.pandy.uploadPrint
 import io.github.gccammelli.pandy.isSingleSlot
 import io.github.gccammelli.pandy.readPreviewMeshes
@@ -693,13 +696,19 @@ private fun FilamentChip(type: String, colour: String, slot: Int, p: Printer, en
         loadedAms.first.isSingleSlot() -> "HT"
         else -> "${'A' + loadedAms.first.index - 1}${loadedAms.first.slotForTrayId(slot)!! + 1}"
     }
+    // As in Bambu Handy: the band carries the model's own colour, the dot the loaded spool it prints with, so a pick shows at once.
+    val modelColour = Color(hexColor(colour))
     Column(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).border(if (selected) 2.dp else 1.dp, if (selected) C.Accent else C.Line, RoundedCornerShape(10.dp))
         .clickable(enabled = enabled, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().height(31.dp).background(C.Sub).padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
-            T(type, 14.sp, Color.White, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(31.dp).background(modelColour).semantics { contentDescription = "Model filament ${colorHex(hexColor(colour))}" }
+            .padding(horizontal = 9.dp), contentAlignment = Alignment.CenterStart) {
+            T(type, 14.sp, readableOn(modelColour), maxLines = 1)
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SpoolDot(Color(hexColor(colour)), 30.dp)
+            // No matching spool: an empty dot, never the model's colour, which would read as a spool that is not there.
+            Box(Modifier.semantics { contentDescription = loaded?.let { "Loaded spool ${colorHex(it.color)}" } ?: "No spool chosen" }) {
+                SpoolDot(loaded?.let { Color(it.color) } ?: C.Fill, 30.dp)
+            }
             Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f)) {
                 T(trayLabel, 12.sp, C.Text, FontWeight.Medium)

@@ -146,6 +146,8 @@ class ScreenTest {
         Nav.tab = 0
         Repo.setShowUnavailable(true)
         Repo.setTimelapseDefault(false)
+        // Repo keeps the first test's storage, so a filament preset one test picks must not leak into the next.
+        st.printers.orEmpty().forEach { Repo.setFilamentPreset(it.serial, emptyMap()) }
     }
 
     private fun show(title: String, content: @Composable () -> Unit) {
@@ -1518,6 +1520,43 @@ class ScreenTest {
         compose.onNodeWithText("Load matching filament types",substring=true).performScrollTo().assertExists()
         compose.onNodeWithText("Print current plate").assertIsNotEnabled().performClick()
         org.junit.Assert.assertTrue(commands.isEmpty())
+    }
+
+    @Test fun choosingASpoolShowsItsColourOnTheFilamentCard() {
+        // The card used to keep the model's own colour in its dot, so picking a spool seemed to change nothing.
+        // The test printer: AMS 1 white, black (#161616) PLA, green PETG, empty slot 4; an orange external PLA. A light grey PLA matches the white spool first.
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#F0F0F0"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertExists()
+        compose.onNodeWithText("A1").assertExists()
+        compose.onNodeWithText("A1").performScrollTo().performClick()
+        compose.onNodeWithText("Please select filament").assertExists()
+        compose.onNodeWithText("AMS 1 · slot 2").performClick()
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitForIdle()
+        System.getenv("PANDY_FILAMENT_CARD_EVIDENCE")?.let { path -> compose.runOnIdle {
+            val view = compose.activity.window.decorView
+            val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            java.io.File(path).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } }
+        compose.onNodeWithContentDescription("Loaded spool #161616").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
+        compose.onNodeWithText("A2").assertExists()
+        compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists() // the model's own colour stays on the band
+        compose.onNodeWithText("Use my filament presets").performScrollTo().assertExists()
+        compose.onAllNodes(isToggleable()).onFirst().assertIsOn() // the pick is kept as a preset
+    }
+
+    @Test fun aFilamentWithNoMatchingSpoolShowsAnEmptyDotNotTheModelColour() {
+        // No ABS is loaded in the demo AMS: the card must not draw the model's blue as if a blue spool were there.
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["ABS"],"filament_colour":["#0000FF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Model filament #0000FF").assertExists()
+        compose.onNodeWithContentDescription("No spool chosen").assertExists()
+        compose.onNodeWithText("--").assertExists()
     }
 
     @Test fun externalSpoolCanBeChosenAndItsPresetPersistsForTheModel() {
