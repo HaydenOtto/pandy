@@ -366,17 +366,24 @@ class StudioIntegrationTest {
     }
 
     @Test fun aPickThatHoldsGetsPastTheChecksToTheUpload() = runBlocking {
-        // Both holders loaded with orange PLA, Ext 2 picked for a PETG plate: the checks pass and the send reaches the
-        // upload, which fails here because nothing listens on the test address.
+        // Both holders loaded with orange PLA, Ext 2 picked for a PETG plate: the checks pass and the send reaches the upload.
         val orange = """{"type":"PLA","color":"#FF8000"}"""
         val now = externalOnly("sensor.ext1" to orange, "sensor.ext2" to orange)
+        val print = plate(filament(1, "PETG", "#000000"))
         val pick = mapOf(0 to PickedSpool(255, "PLA", 0xFFFF8000))
-        assertEquals(listOf(255), studioMapping(plate(filament(1, "PETG", "#000000")), now, pick))
+        assertEquals(listOf(255), studioMapping(print, now, pick))
+        class Uploaded : RuntimeException("upload reached")
+        var uploads = 0
+        val storage = object : io.github.gccammelli.pandy.PrinterStorage {
+            override suspend fun list(dir: String) = emptyList<io.github.gccammelli.pandy.FileEntry>()
+            override suspend fun read(path: String, offset: Long, length: Int) = ByteArray(0)
+            override suspend fun write(path: String, data: ByteArray, progress: (Float) -> Unit) { uploads++; throw Uploaded() }
+        }
         val before = Repo.state.value
         Repo.state.value = before.copy(printers = listOf(now))
         try {
-            val e = assertFails { sendStudioPrint(plate(filament(1, "PETG", "#000000")), now.serial, LanConfig("127.0.0.1", now.serial, "code", "X1C"), false, false, false, pick) }
-            assertTrue(e.message != "The loaded filament has changed. Review the print and try again." && e.message != "Load a matching filament before printing.", e.message)
+            assertFailsWith<Uploaded> { sendStudioPrint(print, now.serial, LanConfig("172.20.0.5", now.serial, "code", "X1C"), false, false, false, pick) { storage } }
+            assertTrue(uploads > 0)
         } finally { Repo.state.value = before }
     }
 

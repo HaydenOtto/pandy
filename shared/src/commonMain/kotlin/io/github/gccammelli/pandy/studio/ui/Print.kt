@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.ApiException
+import io.github.gccammelli.pandy.PrinterStorage
 import io.github.gccammelli.pandy.unmatchedFallbackTray
 import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
@@ -132,7 +133,7 @@ fun trayLabel(tray: Int): String = when {
 
 /** Uploads the sliced plate and starts it, rechecking the printer and its filaments right before each step. */
 suspend fun sendStudioPrint(print: StudioPrint, serial: String, lan: LanConfig, timelapse: Boolean, leveling: Boolean, flow: Boolean,
-                            picked: Map<Int, PickedSpool> = emptyMap()) {
+                            picked: Map<Int, PickedSpool> = emptyMap(), storage: (LanConfig) -> PrinterStorage = ::printerStorage) {
     fun ready(): Pair<Printer, List<Int>> {
         val live = Repo.state.value.printers?.firstOrNull { it.serial == serial } ?: throw ApiException("The printer is no longer connected.")
         studioPrintBlock(print, live)?.let { throw ApiException(it) }
@@ -142,7 +143,7 @@ suspend fun sendStudioPrint(print: StudioPrint, serial: String, lan: LanConfig, 
     }
     val (_, planned) = ready()
     val filename = "pandy-${kotlin.random.Random.nextLong().toULong()}.gcode.3mf"
-    val remotePath = withContext(Dispatchers.Default) { printerStorage(lan).uploadPrint(lan.serial, filename, print.file) }
+    val remotePath = withContext(Dispatchers.Default) { storage(lan).uploadPrint(lan.serial, filename, print.file) }
     val (live, mapping) = ready()
     if (mapping != planned) throw ApiException("The loaded filament has changed. Review the print and try again.")
     withContext(Dispatchers.Default) { Repo.ha!!.startPrint(live, remotePath, 1, mapping, timelapse, leveling, flow) }
