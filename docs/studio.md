@@ -31,6 +31,11 @@ Pandy only ever talks to a plugin signed with its own key, and the plugin only a
 (an Android `signature` permission). A Pandy built from source therefore needs a plugin built from source with the
 same key; the plugin from the releases works with Pandy from the releases.
 
+**Updates.** When Studio opens, Pandy reads the latest release once (nothing runs in the background, and offline it
+just skips the check). If that release is newer than the installed plugin, Studio's first screen shows **Update the
+slicer**; a slice the installed plugin is too old for (High Flow nozzles need a plugin newer than 0.1.4) offers the
+same button. The update goes through exactly the checks above, and Android asks to confirm it.
+
 To remove it, uninstall **Pandy Slicer** in Android's app settings. Pandy keeps working; Studio shows **Get the
 slicer** again.
 

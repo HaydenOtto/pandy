@@ -98,7 +98,10 @@ fun PlateScreen(studio: Studio, nav: StudioNav) {
             StudioSession.notice?.let { Banner(it, C.Red, Modifier.align(Alignment.TopCenter)) { StudioSession.notice = null } }
             when (state) {
                 is SliceState.Running -> SlicingCard(state, Modifier.align(Alignment.Center)) { studio.cancel() }
-                is SliceState.Failed -> Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
+                is SliceState.Failed -> if (state.pluginUpdate) Column(Modifier.align(Alignment.TopCenter).padding(12.dp)) {
+                    // The plugin is too old for this slice: the update is right here.
+                    UpdateSlicer(state.message) { studio.state = SliceState.Idle }
+                } else Banner(state.message, C.Red, Modifier.align(Alignment.TopCenter)) { studio.state = SliceState.Idle }
                 else -> {}
             }
         }

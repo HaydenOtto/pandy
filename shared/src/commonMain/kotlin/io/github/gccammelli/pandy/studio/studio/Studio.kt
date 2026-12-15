@@ -34,7 +34,8 @@ sealed class SliceState {
     data class Running(val status: String, val progress: Float?) : SliceState()
     /** [nozzleVolumeTypes]: the nozzle flow types it was sliced for ([SliceJob.nozzleVolumeTypes]; null is Standard). */
     class Done(val run: SliceRun, val gcode: GcodeModel, val warnings: List<String>, val nozzleVolumeTypes: List<String>? = null) : SliceState()
-    data class Failed(val message: String) : SliceState()
+    /** [pluginUpdate]: the slicer plugin is too old for this slice; a newer one fixes it. */
+    data class Failed(val message: String, val pluginUpdate: Boolean = false) : SliceState()
 }
 
 enum class BuildPlate(val slicerName: String, val shortLabel: String, val temperatureKey: String) {
@@ -403,7 +404,8 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
                 // A plugin up to 0.1.4 doesn't know the nozzle flow types: it refuses the job rather than slice for Standard nozzles.
                 val requested = job.nozzleVolumeTypes
                 val message = e.message ?: e.toString()
-                state = SliceState.Failed(if (requested != null && "Unsupported editor job field" in message) oldPluginNozzles(requested) else message)
+                state = if (requested != null && "Unsupported editor job field" in message) SliceState.Failed(oldPluginNozzles(requested), pluginUpdate = true)
+                    else SliceState.Failed(message)
                 return@launch
             }
             ensureActive()
@@ -419,7 +421,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             }
             // What the file tells the printer, not what was asked: a plugin that dropped the types would slice for Standard.
             val flow = sliced?.takeIf { t -> t.any { it != io.github.gccammelli.pandy.STANDARD_FLOW } }
-            if (flow != job.nozzleVolumeTypes) { state = SliceState.Failed(slicedForOtherNozzles(job.nozzleVolumeTypes)); return@launch }
+            if (flow != job.nozzleVolumeTypes) { state = SliceState.Failed(slicedForOtherNozzles(job.nozzleVolumeTypes), pluginUpdate = true); return@launch }
             scene.preview = model
             scene.layerLow = 1; scene.layerHigh = model.layers.size
             scene.mode = ViewMode.PREVIEW

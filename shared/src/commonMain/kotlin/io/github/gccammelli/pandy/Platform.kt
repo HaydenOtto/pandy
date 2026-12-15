@@ -54,6 +54,11 @@ interface PlatformUi {
      * developer, and hands it to the system installer. [progress]: 0–1 of the download.
      */
     suspend fun installSlicerPlugin(progress: (Float) -> Unit): Unit = throw ApiException("The slicer plugin is not available on this device.")
+    /** The installed slicer plugin's version ("0.1.4"), or null when it isn't installed or the platform can't say. */
+    fun slicerPluginVersion(): String? = null
+    /** The latest published slicer plugin (the release [installSlicerPlugin] installs). Throws when it can't be read. */
+    suspend fun latestSlicerPlugin(): io.github.gccammelli.pandy.studio.ui.PluginDownload =
+        throw ApiException("The slicer plugin is not available on this device.")
     /** Full-screen live view turns the phone sideways; false restores the normal orientation. */
     fun landscape(on: Boolean)
     /** Shares text and optional image bytes via the system sharesheet. */

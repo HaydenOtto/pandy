@@ -43,6 +43,8 @@ open class MainActivity : ComponentActivity(), PlatformUi {
     }
     override val studio by lazy { StudioHost(this, studioPlugin) }
     override suspend fun installSlicerPlugin(progress: (Float) -> Unit) = SlicerInstaller(applicationContext, studioPlugin.pkg).install(progress)
+    override fun slicerPluginVersion() = SlicerInstaller(applicationContext, studioPlugin.pkg).installedVersion()
+    override suspend fun latestSlicerPlugin() = SlicerInstaller(applicationContext, studioPlugin.pkg).latest()
     override fun onResume() {
         super.onResume()
         if (studioPlugin.available()) SlicerInstaller(applicationContext, studioPlugin.pkg).clear()

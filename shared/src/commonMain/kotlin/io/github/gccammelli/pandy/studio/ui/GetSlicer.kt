@@ -5,6 +5,7 @@ package io.github.gccammelli.pandy.studio.ui
 import io.github.gccammelli.pandy.ui.*
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,6 +52,94 @@ fun pluginDownload(releaseJson: String, anyHost: Boolean = false): PluginDownloa
     if (size !in 1..PLUGIN_MAX_BYTES) throw ApiException("The slicer's release has an unexpected size; not installing it.")
     if (!anyHost && !url.startsWith("https://github.com/gccammelli/pandy-slicer-plugin/releases/download/")) throw ApiException("The slicer's release points outside GitHub; not installing it.")
     return PluginDownload(url, sha, size, release["tag_name"]?.jsonPrimitive?.contentOrNull.orEmpty())
+}
+
+/**
+ * Whether release [latest] ("v0.1.5") is newer than the installed plugin [installed] ("0.1.4"). Versions are compared
+ * number by number; anything that isn't a plain dotted version is never offered as an update.
+ */
+fun pluginUpdateAvailable(installed: String?, latest: String): Boolean {
+    fun parts(v: String?) = v?.trim()?.removePrefix("v")?.split('.')?.map { it.toIntOrNull() ?: return null }
+    val have = parts(installed) ?: return false
+    val next = parts(latest) ?: return false
+    for (i in 0 until maxOf(have.size, next.size)) {
+        val a = have.getOrElse(i) { 0 }; val b = next.getOrElse(i) { 0 }
+        if (a != b) return b > a
+    }
+    return false
+}
+
+/**
+ * Looks for a newer slicer plugin once per Pandy session, when Studio opens: [StudioSession.pluginUpdate] is then the
+ * newer release, or stays null (none, not installed, offline, unreadable release: nothing is offered).
+ */
+suspend fun checkPluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi) {
+    if (StudioSession.pluginChecked) return
+    StudioSession.pluginChecked = true
+    val installed = ui.slicerPluginVersion() ?: return
+    val latest = try { ui.latestSlicerPlugin() } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
+    if (pluginUpdateAvailable(installed, latest.version)) StudioSession.pluginUpdate = latest
+}
+
+const val NO_NEWER_SLICER = "No newer slicer is published yet. Try again later."
+
+/** "You have 0.1.4; 0.1.5 is available." (what is known of the two). */
+fun pluginVersions(installed: String?, latest: String?): String = listOfNotNull(
+    installed?.let { "You have $it" }, latest?.removePrefix("v")?.let { "$it is available" },
+).joinToString("; ").ifEmpty { "Pandy installs the newest slicer published on GitHub" } + "."
+
+/**
+ * Updates the installed slicer plugin through the same checked download as the first install (the release's SHA-256,
+ * Pandy's signature). [why]: what the update fixes, when a slice needed it.
+ */
+@Composable
+fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null) {
+    val ui = LocalPlatform.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var handed by remember { mutableStateOf(false) }
+    val next = StudioSession.pluginUpdate
+    var target by remember { mutableStateOf("") }
+    // Android replaces the plugin in place: once its version reaches the one handed over, the offer goes.
+    if (handed) LaunchedEffect(target) {
+        while (pluginUpdateAvailable(ui.slicerPluginVersion(), target)) kotlinx.coroutines.delay(1000)
+        StudioSession.pluginUpdate = null
+    }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T("Update the slicer", 16.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (onClose != null) T("Not now", 14.sp, C.Sub, modifier = Modifier.clickable(onClick = onClose).padding(4.dp))
+        }
+        why?.let { Gap(4.dp); T(it, 14.sp, C.Red, lh = 20.sp) }
+        Gap(4.dp)
+        T(pluginVersions(ui.slicerPluginVersion(), next?.version), 14.sp, C.Sub, lh = 20.sp)
+        Gap(12.dp)
+        if (busy) {
+            val p = progress
+            if (p == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = C.Accent, trackColor = C.Track)
+            else LinearProgressIndicator({ p }, Modifier.fillMaxWidth(), color = C.Accent, trackColor = C.Track)
+            Gap(8.dp)
+            T(if (p == null) "Checking…" else "Downloading… ${(p * 100).toInt()}%", 13.sp, C.Sub)
+        } else AccentButton(if (handed) "Update again" else "Update slicer") {
+            busy = true; error = null; progress = null
+            scope.launch {
+                try {
+                    // Nothing newer published (the release isn't out yet): don't download the same plugin again.
+                    val have = ui.slicerPluginVersion()
+                    val latest = ui.latestSlicerPlugin()
+                    if (have != null && !pluginUpdateAvailable(have, latest.version)) error = NO_NEWER_SLICER
+                    else { StudioSession.pluginUpdate = latest; target = latest.version; ui.installSlicerPlugin { progress = it }; handed = true }
+                }
+                catch (e: CancellationException) { throw e }
+                catch (e: Throwable) { error = failureText(e) }
+                finally { busy = false }
+            }
+        }
+        if (handed && !busy) { Gap(8.dp); T("Confirm the update when Android asks, then slice again.", 13.sp, C.Sub, lh = 18.sp) }
+        error?.let { Gap(8.dp); T(it, 13.sp, C.Red, lh = 18.sp) }
+    }
 }
 
 /** Shown before anything is downloaded: the add-on comes from GitHub, outside any app store's checks. */

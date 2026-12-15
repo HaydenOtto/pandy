@@ -38,10 +38,18 @@ class SlicerInstaller(private val context: Context, private val pluginPackage: S
     /** Removes the downloaded file (about 90 MB) once the plugin is installed. */
     fun clear() { apk.delete() }
 
+    /** The latest release's plugin file, checked as [install] checks it (SHA-256 stated, from GitHub). */
+    suspend fun latest(): PluginDownload = withContext(Dispatchers.IO) {
+        val override = debugRelease.takeIf { BuildConfig.DEBUG }
+        pluginDownload(text(override ?: PLUGIN_RELEASE), anyHost = override != null)
+    }
+
+    /** The installed plugin's version name, or null when it isn't installed. */
+    fun installedVersion(): String? = runCatching { context.packageManager.getPackageInfo(pluginPackage, 0).versionName }.getOrNull()
+
     suspend fun install(progress: (Float) -> Unit) {
+        val release = latest()
         val file = withContext(Dispatchers.IO) {
-            val override = debugRelease.takeIf { BuildConfig.DEBUG }
-            val release = pluginDownload(text(override ?: PLUGIN_RELEASE), anyHost = override != null)
             apk.also { it.parentFile?.mkdirs(); download(release, it, progress); verify(it) }
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.slicerfiles", file)
