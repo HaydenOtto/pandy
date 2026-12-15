@@ -1002,6 +1002,9 @@ class DirectPrinter(
 
     private fun rowOf(entityId: String?) = rows.firstOrNull { it.id == entityId }
 
+    /** The row a control names; an entity this printer doesn't have is an error, never a silent no-op. */
+    private fun knownRow(entityId: String?) = rowOf(entityId) ?: throw ApiException(UNKNOWN_CONTROL)
+
     override suspend fun post(path: String, body: String): String {
         if (controlBlocked() && path.startsWith("/api/services/") && !path.endsWith("/update_entity")) throw ApiException(CONTROL_BLOCKED)
         if (path == "/api/bambu_lab/ensure_cache_file") return """{"status":"present"}""" // it's read from the printer, so it's there
@@ -1017,7 +1020,7 @@ class DirectPrinter(
             })
             "number/set_value" -> {
                 val v = d.s("value")?.toDoubleOrNull()?.toInt() ?: 0
-                when (rowOf(target)?.key) {
+                when (knownRow(target).key) {
                     "target_nozzle_temperature" -> gcode("M104 S$v\n")
                     "target_left_nozzle_temperature" -> gcode("M104 T1 S$v\n")
                     "target_right_nozzle_temperature" -> gcode("M104 T0 S$v\n")
@@ -1030,10 +1033,11 @@ class DirectPrinter(
             }
             "fan/set_percentage", "fan/turn_on", "fan/turn_off" -> {
                 val pct = if (service == "fan/turn_off") 0 else d.s("percentage")?.toIntOrNull() ?: 100
-                val fan = when (rowOf(target)?.key) { "aux_fan" -> 2; "chamber_fan" -> 3; else -> 1 }
+                // No entity names the part fan; one the printer doesn't have is an error (it used to turn on the part fan).
+                val fan = if (target == null) 1 else when (knownRow(target).key) { "aux_fan" -> 2; "chamber_fan" -> 3; "cooling_fan" -> 1; else -> throw ApiException(UNKNOWN_CONTROL) }
                 gcode("M106 P$fan S${(pct * 255 / 100.0).roundToInt()}\n")
             }
-            "button/press" -> when (rowOf(target)?.key) {
+            "button/press" -> when (knownRow(target).key) {
                 "pause" -> publish(printCmd("pause")); "resume" -> publish(printCmd("resume")); "stop" -> publish(printCmd("stop"))
             }
             "bambu_lab/skip_objects" -> {
@@ -1191,6 +1195,8 @@ class DirectPrinter(
 
     companion object {
         const val NEEDS_HA = "This needs Home Assistant: Me › Settings › Home Assistant."
+        /** A control the printer doesn't recognise (for example one named by Home Assistant's registry). */
+        const val UNKNOWN_CONTROL = "This control isn't available on the printer right now. Try again in a moment."
     }
 }
 

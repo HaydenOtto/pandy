@@ -17,6 +17,7 @@ import io.ktor.http.contentType
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -144,6 +145,11 @@ class HaHttp(url: String, private val token: String) : HaBackend {
 /**
  * Prefers the local backend; when it fails, uses the remote one and tries the local one again after [retryMs], so one
  * dropped connection doesn't leave the app on Home Assistant (or offline, if that is unreachable) until restarted.
+ *
+ * The two backends name the printer's entities differently, and the app sends commands with the entity IDs of the
+ * registry and stream it is reading. So the switch back happens only between live sessions: the fallback's stream ends
+ * after [retryMs], and the caller (Repo) re-reads the registry, now from the primary, before sending more commands.
+ * Until then every call keeps going to the fallback.
  */
 internal class PreferPrimaryBackend(
     private val primary: HaBackend,
@@ -151,29 +157,31 @@ internal class PreferPrimaryBackend(
     private val retryMs: Long = 60_000,
 ) : HaBackend {
     private var fellBackAt = 0L
-    private var primaryAvailable = true
-        get() {
-            if (!field && kotlin.time.Clock.System.now().toEpochMilliseconds() - fellBackAt >= retryMs) field = true
-            return field
-        }
-    internal val usingPrimary get() = primaryAvailable
-    override val base get() = if (primaryAvailable) primary.base else fallback.base
+    private var onFallback = false
+    internal val usingPrimary get() = !onFallback
+    override val base get() = if (onFallback) fallback.base else primary.base
+
+    private fun now() = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
     private fun useFallback() {
-        if (!primaryAvailable) return
-        primaryAvailable = false
-        fellBackAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (onFallback) return
+        onFallback = true
+        fellBackAt = now()
         (primary as? DirectPrinter)?.stop()
     }
 
+    /** A failure that says nothing about the connection: the backend is fine, the request isn't. */
+    private fun ApiException.isRequestError() = message == DirectPrinter.NEEDS_HA || message == DirectPrinter.UNKNOWN_CONTROL
+
     private suspend fun <T> read(block: suspend HaBackend.() -> T): T {
-        if (!primaryAvailable) return fallback.block()
+        if (onFallback) return fallback.block()
         return try {
             primary.block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
             if (e.message == DirectPrinter.NEEDS_HA) fallback.block()
+            else if (e.isRequestError()) throw e
             else { useFallback(); fallback.block() }
         } catch (e: Exception) {
             useFallback(); fallback.block()
@@ -185,7 +193,16 @@ internal class PreferPrimaryBackend(
     override suspend fun ws(commands: List<JsonObject>): List<JsonElement?> = read { ws(commands) }
 
     override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) {
-        if (!primaryAvailable) return fallback.stream(subscribe, onEvent)
+        if (onFallback) {
+            // End the fallback session once the primary is due another try; the caller then re-reads the registry from it.
+            val left = (retryMs - (now() - fellBackAt)).coerceAtLeast(0)
+            try {
+                if (left > 0) withTimeoutOrNull(left) { fallback.stream(subscribe, onEvent) }
+            } finally {
+                if (now() - fellBackAt >= retryMs) onFallback = false
+            }
+            return
+        }
         try {
             primary.stream(subscribe, onEvent)
         } catch (e: CancellationException) {
@@ -197,13 +214,14 @@ internal class PreferPrimaryBackend(
     }
 
     override suspend fun post(path: String, body: String): String {
-        if (!primaryAvailable) return fallback.post(path, body)
+        if (onFallback) return fallback.post(path, body)
         return try {
             primary.post(path, body)
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
             if (e.message == DirectPrinter.NEEDS_HA) fallback.post(path, body)
+            else if (e.isRequestError()) throw e
             else { useFallback(); throw e }
         } catch (e: Exception) {
             useFallback(); throw e // Retrying a printer command could send it twice.
