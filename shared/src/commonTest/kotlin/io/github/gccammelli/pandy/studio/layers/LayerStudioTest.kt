@@ -261,6 +261,14 @@ class LayerReviewTest {
         assertTrue(plate.errors.isEmpty(), plate.errors.toString())
     }
 
+    @Test fun summedHeightsDontAddAStrayLayerBeforeARange() {
+        // Found slicing on the phone: 24 layers of 0.2 mm sum to 4.7999999, and the range at 5 mm got two 0.1 mm layers.
+        val settings = LayerHeights(ranges = listOf(HeightRange(5.0, 10.0, 0.1)))
+        val p = LayerPlanner.plan(LayerPlanner.target(settings, 20.0, LayerShapes.x1c), 20.0, LayerShapes.x1c)
+        assertEquals(125, p.count, "25 to 5 mm, 50 in the range, 50 above")
+        assertTrue(p.heights.take(25).all { abs(it - 0.2) < 1e-9 })
+    }
+
     @Test fun anObjectThinnerThanTheFirstLayerSharesAStackToo() = runBlocking {
         val s = Studio(StudioTestHost(), this); s.load().join()
         s.addSample("ball", LayerShapes.sphere(10f)); s.addSample("sticker", Shapes.box(10f, 10f, 0.1f))
@@ -299,6 +307,10 @@ class LayerReviewTest {
         val xml = """<objects><object id="1"><range max_z="1.5" min_z="0.5"><option opt_key="layer_height">0.1</option></range></object></objects>"""
         val read = ThreeMf.read(Zip.write(base.toList() + (LayerFiles.RANGES to xml.encodeToByteArray()))).single().layers
         assertEquals(LayerHeights(ranges = listOf(HeightRange(0.5, 1.5, 0.1))), read)
+        // An empty, self-closing range is not the start of the next one.
+        val xml2 = """<objects><object id="1"><range min_z="0" max_z="1"/><range min_z="2" max_z="3"><option opt_key="layer_height">0.1</option></range></object></objects>"""
+        val read2 = ThreeMf.read(Zip.write(base.toList() + (LayerFiles.RANGES to xml2.encodeToByteArray()))).single().layers
+        assertEquals(LayerHeights(ranges = listOf(HeightRange(2.0, 3.0, 0.1))), read2)
     }
 
     @Test fun aSliceWithNoLayersAtAllIsReported() {

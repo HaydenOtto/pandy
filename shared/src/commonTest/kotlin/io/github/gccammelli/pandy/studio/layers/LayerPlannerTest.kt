@@ -103,7 +103,7 @@ class LayerPlannerTest {
         val p = LayerShapes.adaptive(sphere, quality = 1.0)
         LayerShapes.assertSound(p, LayerShapes.height(sphere), l)
         fun at(z: Double) = p.heights[p.tops.indexOfFirst { it >= z }]
-        assertEquals(l.min, at(19.9), 1e-3, "top pole")
+        assertTrue(at(19.9) <= 0.12, "top pole: ${at(19.9)}") // the last two layers split what is left to the top evenly
         assertEquals(l.min, at(0.5), 0.02, "bottom pole")
         assertTrue(at(10.0) > 0.2, "equator ${at(10.0)}")
         // Thinner towards the top: heights only shrink over the upper half (allowing the landing on the top).
@@ -324,7 +324,7 @@ class LayerPlannerTest {
     // ---------- the 3MF text and the G-code check ----------
 
     @Test fun numbersAreWrittenAsPlainDecimalsThatReadBackExactly() {
-        for (v in listOf(0.0, 0.2, 0.1 + 0.2, 1e-5, -2.5e-7, 1e21, 1.5e300, 1.0E-4 * 3, 123.456789012345, 0.07999999999999999)) {
+        for (v in listOf(0.0, 0.2, 0.1 + 0.2, 1e-5, -2.5e-7, 1e21, 1.5e300, 12345678.9, 1.234567891e11, 1.0E-4 * 3, 123.456789012345, 0.07999999999999999)) {
             val s = LayerPlanner.formatNumber(v)
             assertFalse('E' in s || 'e' in s, s); assertEquals(v, s.toDouble(), s)
         }

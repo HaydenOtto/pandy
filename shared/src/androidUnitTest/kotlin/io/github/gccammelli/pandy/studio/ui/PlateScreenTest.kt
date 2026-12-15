@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.performTextReplacement
@@ -303,5 +305,44 @@ class PlateScreenTest {
         compose.runOnIdle { assertTrue(o.layers.isUniform) }
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onAllNodesWithText("Uniform").onFirst().assertExists()
+    }
+
+    @Test fun theLayersSheetDrawsItsChartTunesAdaptiveLayersAndShowsImportedHeightsAndErrors() {
+        studio.addSample("Ball", Shapes.box(20f, 20f, 20f)); studio.addSample("Disc", Shapes.box(20f, 20f, 4f))
+        val (ball, disc) = scene.objects.toList()
+        studio.setLayers(ball.id, io.github.gccammelli.pandy.studio.layers.LayerHeights(io.github.gccammelli.pandy.studio.layers.Adaptive(0.5, 2)))
+        // A range the printer can't print: the disc's own error shows on its sheet, not on the ball's.
+        studio.setLayers(disc.id, io.github.gccammelli.pandy.studio.layers.LayerHeights(ranges = listOf(io.github.gccammelli.pandy.studio.layers.HeightRange(1.0, 2.0, 0.5))))
+        scene.selected = ball.id
+        show()
+        text("Adaptive").performClick()
+        text("Layer heights · Ball").assertExists()
+        val chart = compose.onNodeWithTag("layers-chart").captureToImage()
+        assertTrue(chart.width > 0 && chart.height > 0)
+        compose.onAllNodesWithTag("layers-error").assertCountEquals(0)
+        text("Keep the finest layers").assertExists()
+        // Every slider on screen: the sheet's quality and smoothing (and the object's scale behind it).
+        val sliders = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        for (i in 0 until sliders.fetchSemanticsNodes().size) sliders[i].performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        compose.runOnIdle { val a = ball.layers.adaptive!!; assertTrue(a.quality != 0.5 || a.smoothing != 2, a.toString()) }
+        text("Use these on every object of the plate").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(ball.layers, disc.layers) }
+        compose.onNodeWithContentDescription("Close").performClick()
+        // A profile from a file: the sheet says so and clears it.
+        studio.setLayers(disc.id, io.github.gccammelli.pandy.studio.layers.LayerHeights(imported = listOf(0.0, 0.2, 2.0, 0.1, 4.0, 0.1)))
+        studio.setLayers(ball.id, io.github.gccammelli.pandy.studio.layers.LayerHeights(ranges = listOf(io.github.gccammelli.pandy.studio.layers.HeightRange(1.0, 2.0, 0.5))))
+        compose.runOnIdle { scene.selected = disc.id; scene.touch() }
+        text("From file").performClick()
+        text("The layer heights saved in the file.").assertExists()
+        compose.onAllNodesWithTag("layers-error").assertCountEquals(0) // the ball's bad range is the ball's
+        compose.onNodeWithTag("layers-chart").captureToImage()
+        text("Clear").performClick()
+        compose.runOnIdle { assertTrue(disc.layers.isUniform) }
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.runOnIdle { scene.selected = ball.id; scene.touch() }
+        text("1 range").performClick()
+        compose.onAllNodesWithTag("layers-error").assertCountEquals(1)
+        compose.onNodeWithContentDescription("Remove range").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(ball.layers.isUniform) }
     }
 }

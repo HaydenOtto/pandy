@@ -98,7 +98,7 @@ object LayerFiles {
         val out = HashMap<Int, List<HeightRange>>()
         Regex("""<object\s+id="(\d+)"\s*>(.*?)</object>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { obj ->
             val id = obj.groupValues[1].toIntOrNull() ?: return@forEach
-            val list = Regex("""<range\b([^>]*)>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
+            val list = Regex("""<range\b([^>]*?)(?<!/)>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
                 fun attr(name: String) = Regex("""\b$name\s*=\s*"([^"]*)"""").find(r.groupValues[1])?.groupValues?.get(1)?.toDoubleOrNull()
                 val h = Regex("""<option\s+opt_key="layer_height"\s*>\s*([^<\s]+)\s*</option>""").find(r.groupValues[2])?.groupValues?.get(1)?.toDoubleOrNull()
                 val lo = attr("min_z"); val hi = attr("max_z")

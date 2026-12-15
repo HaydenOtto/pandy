@@ -112,9 +112,7 @@ class PlateLayers(val objects: List<ObjectLayers>, val errors: List<String>, val
  * The target layer height over an object's height, in bins of [bin] mm from its bottom, and the heights a layer boundary
  * should land on ([features]: flat faces, range ends, the top).
  */
-class LayerTarget(val bin: Double, val values: DoubleArray, val features: List<Double>) {
-    fun at(z: Double): Double = values[floor(z / bin).toInt().coerceIn(0, values.lastIndex)]
-}
+class LayerTarget(val bin: Double, val values: DoubleArray, val features: List<Double>)
 
 /**
  * Plans layer heights the way Bambu Studio and OrcaSlicer slice them. The engines take a per-object height profile,
@@ -130,12 +128,14 @@ object LayerPlanner {
     /** Taller than any printer (a model in the wrong units): targets stop here, and such an object can't have custom layers. */
     const val MAX_HEIGHT = 2000.0
     private const val MAX_LAYERS = 250_000
-    private fun bins(height: Double) = ceil(min(height, MAX_HEIGHT) / BIN - EPS).toInt().coerceAtLeast(1)
+    private fun bins(height: Double) = ceil(min(height, MAX_HEIGHT) / BIN - 1e-6).toInt().coerceAtLeast(1)
     /** A face this close to horizontal is a flat face: a boundary lands on it rather than thinning layers around it. */
     private const val FLAT = 0.9999
     /** Flat area needed, at one height, for it to count as a feature (mm²): stray facets don't. */
     private const val FEATURE_AREA = 1.0
     private const val EPS = 1e-9
+    /** Slack for layer counts: summed heights drift by far less, and 4.8 + 0.2000001 mm must still be one layer, not two. */
+    private const val COUNT = 1e-6
 
     /**
      * The target heights for one object: [positions] and [indices] its mesh as placed (Z from 0 at its bottom), or no
@@ -161,7 +161,7 @@ object LayerPlanner {
         for (r in settings.ranges) {
             val lo = max(0.0, r.from); val hi = min(height, r.to)
             if (hi - lo <= EPS) continue
-            for (i in floor(lo / BIN + EPS).toInt() until min(n, ceil(hi / BIN - EPS).toInt())) values[i] = r.height
+            for (i in floor(lo / BIN + 1e-6).toInt() until min(n, ceil(hi / BIN - 1e-6).toInt())) values[i] = r.height
             features += lo; features += hi
         }
         return LayerTarget(BIN, values, features)
@@ -245,9 +245,9 @@ object LayerPlanner {
             val f = if (fi < features.size) features[fi] else height
             val gap = f - z
             var h = desired(target, z, limits)
-            // Land on the feature when the step would leave less than a layer, or what it leaves can't be split
+            // Within two layers of a feature, split what is left evenly; also when the step would leave a rest that can't be split
             // into legal layers (0.40 mm between 0.12 and 0.18 mm layers: 3 x 0.133, not 0.18 + 0.18 + 0.04).
-            if (gap <= h + limits.min - EPS || !splittable(gap - h, limits)) h = landing(gap, h, limits) ?: if (fi >= features.size - 1) min(h, gap) else h
+            if (gap <= 2 * h + limits.min - EPS || !splittable(gap - h, limits)) h = landing(gap, h, limits) ?: if (fi >= features.size - 1) min(h, gap) else h
             if (gap - h < 1e-7 && h - gap < 1e-7) h = gap
             out += h; z += h
         }
@@ -269,28 +269,36 @@ object LayerPlanner {
 
     /** The thickest layer from [z] that is no thicker than the target anywhere it spans. */
     private fun desired(target: LayerTarget, z: Double, limits: LayerLimits): Double {
-        var h = limits.max
-        while (true) {
-            val lo = floor(z / target.bin + 1e-6).toInt().coerceAtLeast(0)
-            val hi = (ceil((z + h) / target.bin - 1e-6).toInt() - 1).coerceAtMost(target.values.lastIndex)
-            var m = limits.max
-            for (i in lo..hi) if (target.values[i] < m) m = target.values[i]
-            m = m.coerceIn(limits.min, limits.max)
-            if (m >= h - EPS) return h
-            h = m
+        // Walk the bins up from z: a layer ending in bin i spans bins lo..i, so it may be as thick as their thinnest
+        // target (and must reach into bin i). The thickest such layer wins; shrinking from the maximum instead would let
+        // a thin stretch further up thin this layer too (a stray extra layer before a range).
+        val lo = floor(z / target.bin + 1e-4).toInt().coerceAtLeast(0)
+        if (lo > target.values.lastIndex) return limits.max
+        var best = 0.0; var m = Double.MAX_VALUE; var i = lo
+        while (i <= target.values.lastIndex) {
+            val start = i * target.bin - z
+            if (start >= limits.max - EPS) break
+            m = min(m, target.values[i])
+            val end = (i + 1) * target.bin - z
+            val h = min(m, end)
+            if (h > start + EPS && h > best) best = h
+            if (m <= start + EPS) break // nothing longer can fit
+            i++
         }
+        if (i > target.values.lastIndex && m > best) best = m // past the last bin: no limit but what was seen
+        return best.coerceIn(limits.min, limits.max)
     }
 
     /** Whether [rest] is nothing, or some number of layers within the limits. */
     private fun splittable(rest: Double, limits: LayerLimits): Boolean =
-        rest <= 1e-7 || floor(rest / limits.min + EPS).toInt() >= max(1, ceil(rest / limits.max - EPS).toInt())
+        rest <= 1e-7 || floor(rest / limits.min + COUNT).toInt() >= max(1, ceil(rest / limits.max - COUNT).toInt())
 
     /** Splits [gap] into equal layers no thicker than [want] where possible; null when no count fits the limits. */
     private fun landing(gap: Double, want: Double, limits: LayerLimits): Double? {
-        val fewest = max(1, ceil(gap / limits.max - EPS).toInt())
-        val most = floor(gap / limits.min + EPS).toInt()
+        val fewest = max(1, ceil(gap / limits.max - COUNT).toInt())
+        val most = floor(gap / limits.min + COUNT).toInt()
         if (most < fewest) return null
-        val n = ceil(gap / want - EPS).toInt().coerceIn(fewest, most)
+        val n = ceil(gap / want - COUNT).toInt().coerceIn(fewest, most)
         return if (n == 1) gap else gap / n
     }
 
