@@ -58,7 +58,7 @@ class SlicerInstaller(private val context: Context, private val pluginPackage: S
     }
 
     /** The installed plugin's version name, or null when it isn't installed. */
-    fun installedVersion(): String? = runCatching { context.packageManager.getPackageInfo(pluginPackage, 0).versionName }.getOrNull()
+    fun installedVersion(): String? = runCatching { context.packageManager.getPackageInfo(pluginPackage, 0).versionName }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** Installs [release], or the latest release when none was checked before. */
     suspend fun install(release: PluginDownload? = null, progress: (Float) -> Unit) {

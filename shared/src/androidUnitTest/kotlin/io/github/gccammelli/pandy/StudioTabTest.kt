@@ -36,6 +36,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
+import kotlinx.coroutines.launch
 
 /** The Studio tab in Pandy's bottom bar: where it shows, getting the slicer, and the print sheet. */
 @RunWith(RobolectricTestRunner::class)
@@ -184,7 +185,7 @@ class StudioTabTest {
         Nav.tab = STUDIO_TAB
         show { Tabs(st, printer) }
         compose.waitUntil(5000) { compose.onAllNodesWithText("Update the slicer").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("You have 0.1.4; 0.1.5 is available.").assertExists()
+        compose.onNodeWithText("You have 0.1.4; 0.1.5 is available.", substring = true).assertExists()
         evidence("studio-home-update")
         compose.onNodeWithText("Update slicer").performClick()
         compose.waitUntil(5000) { installs == 1 }
@@ -213,7 +214,7 @@ class StudioTabTest {
         pluginVersion = null; latestPlugin = Result.success(v015)
         releaseGate = kotlinx.coroutines.CompletableDeferred(); downloadGate = kotlinx.coroutines.CompletableDeferred()
         show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer() }
-        compose.onNodeWithText("Pandy installs the newest slicer published on GitHub.").assertExists()
+        compose.onNodeWithText("Pandy installs the newest slicer published on GitHub. It is downloaded from GitHub", substring = true).assertExists()
         compose.onNodeWithText("Update slicer").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Checking…").fetchSemanticsNodes().isNotEmpty() }
         releaseGate!!.complete(Unit)
@@ -264,6 +265,44 @@ class StudioTabTest {
         assertEquals(0, releaseReads)
     }
 
+    @Test fun aCheckCutShortIsDoneAgainNextTime() = runBlocking {
+        pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
+        releaseGate = kotlinx.coroutines.CompletableDeferred()
+        val job = launch { io.github.gccammelli.pandy.studio.ui.checkPluginUpdate(platform) }
+        while (releaseReads == 0) kotlinx.coroutines.yield()
+        job.cancel(); job.join()
+        assertFalse(StudioSession.pluginChecked, "left Studio mid-read: not counted")
+        releaseGate = null
+        io.github.gccammelli.pandy.studio.ui.checkPluginUpdate(platform)
+        assertTrue(StudioSession.pluginChecked); assertEquals(v015, StudioSession.pluginUpdate)
+    }
+
+    @Test fun theHomeOfferCanBeDismissedAndTheWatchStopsAfterAWhile() {
+        pluginInstalled = true; pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
+        Nav.tab = STUDIO_TAB
+        show { Tabs(st, printer) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Update the slicer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Not now").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Update the slicer").fetchSemanticsNodes().isEmpty() }
+        assertNull(StudioSession.pluginUpdate)
+    }
+
+    @Test fun theInstallWatchGivesUpWhenTheInstallerWasCancelled() {
+        pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
+        var installed = 0
+        compose.mainClock.autoAdvance = false
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) { installed++ } }
+        compose.onNodeWithText("Update slicer").performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.waitUntil(5000) { StudioSession.pluginInstalling != null }
+        compose.mainClock.advanceTimeBy((io.github.gccammelli.pandy.studio.ui.INSTALL_WATCH_SECONDS + 5) * 1000L)
+        pluginVersion = "0.1.5" // installed later, outside the watch: Studio notices when it opens again
+        compose.mainClock.advanceTimeBy(5000)
+        assertEquals(0, installed)
+        assertEquals("v0.1.5", StudioSession.pluginInstalling)
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test fun anUpdateInstalledWhileStudioWasAwayClearsItsOfferAndTheFailureItWasFor() {
         pluginInstalled = true; pluginVersion = "0.1.5"; latestPlugin = Result.success(v015)
         StudioSession.pluginUpdate = v015; StudioSession.pluginInstalling = "v0.1.5"
@@ -292,13 +331,14 @@ class StudioTabTest {
         var closed = 0
         show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("Your printer has High Flow nozzles, and this version of the Pandy slicer " +
             "plugin only slices for Standard ones. Update the Pandy slicer plugin and slice again.", onClose = { closed++ }) }
-        compose.onNodeWithText("You have 0.1.4; 0.1.5 is available.").assertExists()
+        compose.onNodeWithText("You have 0.1.4; 0.1.5 is available.", substring = true).assertExists()
         evidence("plate-too-old-update")
         // Nothing newer published yet: the same plugin isn't downloaded again.
         latestPlugin = Result.success(v015.copy(version = "v0.1.4"))
         compose.onNodeWithText("Update slicer").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("No newer slicer is published yet. Try again later.").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, installs)
+        assertNull(StudioSession.pluginUpdate, "the stale offer goes")
         latestPlugin = Result.success(v015)
         installError = ApiException("The slicer download doesn't match the published file; not installing it.")
         compose.onNodeWithText("Update slicer").performClick()

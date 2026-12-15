@@ -28,5 +28,6 @@ class PluginUpdateTest {
         assertEquals("0.1.5 is available.", pluginVersions(null, "v0.1.5"))
         assertEquals("You have 0.1.4.", pluginVersions("0.1.4", null))
         assertEquals("Pandy installs the newest slicer published on GitHub.", pluginVersions(null, null))
+        assertEquals("Pandy installs the newest slicer published on GitHub.", pluginVersions(" ", "v"), "blank versions say nothing")
     }
 }

@@ -68,7 +68,7 @@ fun Home(studio: Studio, nav: StudioNav, printer: io.github.gccammelli.pandy.Pri
             }
         } else AccentButton("Open a file") { scope.launch { openProject(platform, studio, nav) } }
         StudioSession.notice?.let { Gap(8.dp); T(it, 13.sp, C.Red) }
-        if (StudioSession.pluginUpdate != null) { Gap(16.dp); UpdateSlicer() }
+        if (StudioSession.pluginUpdate != null) { Gap(16.dp); UpdateSlicer(onClose = { StudioSession.pluginUpdate = null }) }
         val recent = StudioSession.recents?.files.orEmpty()
         if (recent.isNotEmpty()) {
             Gap(18.dp)

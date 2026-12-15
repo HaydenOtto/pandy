@@ -75,17 +75,24 @@ fun pluginUpdateAvailable(installed: String?, latest: String): Boolean {
  */
 suspend fun checkPluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi) {
     if (StudioSession.pluginChecked) return
-    StudioSession.pluginChecked = true
     val installed = ui.slicerPluginVersion() ?: return
-    val latest = try { ui.latestSlicerPlugin() } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
-    if (pluginUpdateAvailable(installed, latest.version)) StudioSession.pluginUpdate = latest
+    // Counted once it has an answer: leaving Studio mid-read leaves it for the next time Studio opens.
+    val latest = try { ui.latestSlicerPlugin() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    StudioSession.pluginChecked = true
+    if (latest != null && pluginUpdateAvailable(installed, latest.version)) StudioSession.pluginUpdate = latest
 }
+
+/** The update's own disclosure: the same download as the first install ([SLICER_CONSENT]). */
+const val UPDATE_CHECKS = "It is downloaded from GitHub, not your app store, and checked like the first install."
+
+/** How long the update card watches for Android to finish installing it. */
+const val INSTALL_WATCH_SECONDS = 300
 
 const val NO_NEWER_SLICER = "No newer slicer is published yet. Try again later."
 
 /** "You have 0.1.4; 0.1.5 is available." (what is known of the two). */
 fun pluginVersions(installed: String?, latest: String?): String = listOfNotNull(
-    installed?.let { "You have $it" }, latest?.removePrefix("v")?.let { "$it is available" },
+    installed?.takeIf { it.isNotBlank() }?.let { "You have $it" }, latest?.removePrefix("v")?.takeIf { it.isNotBlank() }?.let { "$it is available" },
 ).joinToString("; ").ifEmpty { "Pandy installs the newest slicer published on GitHub" } + "."
 
 /**
@@ -115,10 +122,13 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled
     // Kept for the session, so leaving Studio while Android installs it doesn't lose it.
     val target = StudioSession.pluginInstalling
     val handed = target != null
-    // Android replaces the plugin in place: once its version reaches the one handed over, the offer goes.
+    // Android replaces the plugin in place: once its version reaches the one handed over, the offer goes. Looked at for
+    // a few minutes only (the installer may have been cancelled); Studio looks again whenever it opens.
     if (target != null) LaunchedEffect(target) {
-        while (!reconcilePluginUpdate(ui)) kotlinx.coroutines.delay(1000)
-        onInstalled()
+        repeat(INSTALL_WATCH_SECONDS) {
+            if (reconcilePluginUpdate(ui)) { onInstalled(); return@LaunchedEffect }
+            kotlinx.coroutines.delay(1000)
+        }
     }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +137,7 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled
         }
         why?.let { Gap(4.dp); T(it, 14.sp, C.Red, lh = 20.sp) }
         Gap(4.dp)
-        T(pluginVersions(ui.slicerPluginVersion(), next?.version), 14.sp, C.Sub, lh = 20.sp)
+        T(pluginVersions(ui.slicerPluginVersion(), next?.version) + " " + UPDATE_CHECKS, 14.sp, C.Sub, lh = 20.sp)
         Gap(12.dp)
         if (busy) {
             val p = progress
@@ -142,7 +152,7 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled
                     // Nothing newer published (the release isn't out yet): don't download the same plugin again.
                     val have = ui.slicerPluginVersion()
                     val latest = ui.latestSlicerPlugin()
-                    if (have != null && !pluginUpdateAvailable(have, latest.version)) error = NO_NEWER_SLICER
+                    if (have != null && !pluginUpdateAvailable(have, latest.version)) { error = NO_NEWER_SLICER; StudioSession.pluginUpdate = null }
                     else {
                         StudioSession.pluginUpdate = latest
                         ui.updateSlicerPlugin(latest) { progress = it } // the release just checked, not a new read
