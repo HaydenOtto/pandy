@@ -245,7 +245,9 @@ object LayerPlanner {
             val f = if (fi < features.size) features[fi] else height
             val gap = f - z
             var h = desired(target, z, limits)
-            if (gap <= h + limits.min - EPS) h = landing(gap, h, limits) ?: if (fi >= features.size - 1) min(h, gap) else h
+            // Land on the feature when the step would leave less than a layer, or what it leaves can't be split
+            // into legal layers (0.40 mm between 0.12 and 0.18 mm layers: 3 x 0.133, not 0.18 + 0.18 + 0.04).
+            if (gap <= h + limits.min - EPS || !splittable(gap - h, limits)) h = landing(gap, h, limits) ?: if (fi >= features.size - 1) min(h, gap) else h
             if (gap - h < 1e-7 && h - gap < 1e-7) h = gap
             out += h; z += h
         }
@@ -278,6 +280,10 @@ object LayerPlanner {
             h = m
         }
     }
+
+    /** Whether [rest] is nothing, or some number of layers within the limits. */
+    private fun splittable(rest: Double, limits: LayerLimits): Boolean =
+        rest <= 1e-7 || floor(rest / limits.min + EPS).toInt() >= max(1, ceil(rest / limits.max - EPS).toInt())
 
     /** Splits [gap] into equal layers no thicker than [want] where possible; null when no count fits the limits. */
     private fun landing(gap: Double, want: Double, limits: LayerLimits): Double? {
@@ -423,7 +429,10 @@ object LayerPlanner {
      * change nothing: the engines look each layer's height up below its three-quarter point.
      */
     fun sharedProfile(stack: LayerPlan, tops: List<Double>): Pair<List<Double>, List<Int>> {
-        val stops = tops.distinct().sorted()
+        // A top inside the first layer's lower part would leave its object two points, fewer than the engines read: a
+        // point halfway up gives it three (inert, like the others).
+        val first = if (stack.count > 0) stack.heights[0] else 0.0
+        val stops = (tops + tops.filter { it < 0.75 * first }.map { it / 2 }).distinct().sorted()
         val out = ArrayList<Double>(); val endAt = HashMap<Double, Int>()
         fun point(z: Double, h: Double) {
             if (out.size >= 2 && out[out.size - 2] >= z) return // a top on a point already there
@@ -471,7 +480,8 @@ object LayerPlanner {
      * other heights, and the preview would not show what the user set. Raft layers shift everything up: not checked.
      */
     fun verify(gcodeTops: List<Double>, plate: PlateLayers, raft: Boolean): List<String> {
-        if (raft || gcodeTops.isEmpty()) return emptyList()
+        if (raft) return emptyList()
+        if (gcodeTops.isEmpty()) return plate.objects.filter { it.profile != null }.map { "${it.name}: none of its ${it.plan.count} planned layers are in the sliced file. Check the preview before printing." }
         val sorted = gcodeTops.sorted().toDoubleArray()
         fun near(z: Double): Boolean {
             var lo = 0; var hi = sorted.size - 1

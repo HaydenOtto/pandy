@@ -36,7 +36,8 @@ object LayerFiles {
         val out = ArrayList<Pair<String, ByteArray>>()
         val lines = profiles.mapIndexedNotNull { i, p -> p?.takeIf { i < objects.size }?.let { "object_id=${i + 1}|${LayerPlanner.format(it)}" } }
         if (lines.isNotEmpty()) out += PROFILE to (lines.joinToString("\n") + "\n").encodeToByteArray()
-        val settings = objects.mapIndexedNotNull { i, o -> o.layers.takeUnless { it.isUniform }?.let { encode(i + 1, it) } }
+        // A uniform object that carries a profile (a prime tower's shared stack) says so, or it would reopen as variable.
+        val settings = objects.mapIndexedNotNull { i, o -> if (!o.layers.isUniform || profiles.getOrNull(i) != null) encode(i + 1, o.layers) else null }
         if (settings.isNotEmpty()) out += PANDY to buildJsonObject { put("version", 1); put("objects", JsonArray(settings)) }.toString().encodeToByteArray()
         return out
     }
@@ -59,8 +60,9 @@ object LayerFiles {
         entry(PANDY)?.let { text ->
             runCatching { json.parseToJsonElement(text).jsonObject["objects"]?.jsonArray }.getOrNull()?.forEach { e ->
                 val o = e as? JsonObject ?: return@forEach
-                val i = o["id"]?.jsonPrimitive?.intOrNull ?: return@forEach
-                decode(o)?.let { byIndex[i] = it }
+                val i = (o["id"] as? JsonPrimitive)?.intOrNull ?: return@forEach
+                // A record that says nothing usable (and isn't an explicit "uniform") keeps what the engines' files said.
+                decode(o)?.takeIf { !it.isUniform || o["uniform"] == JsonPrimitive(true) }?.let { byIndex[i] = it }
             }
         }
         return byIndex.mapNotNull { (i, l) -> order.getOrNull(i - 1)?.let { it to l } }.toMap()
@@ -68,6 +70,7 @@ object LayerFiles {
 
     private fun encode(id: Int, l: LayerHeights) = buildJsonObject {
         put("id", id)
+        if (l.isUniform) put("uniform", true)
         l.adaptive?.let { a -> put("adaptive", buildJsonObject { put("quality", a.quality); put("smoothing", a.smoothing); put("keep_min", a.keepMin) }) }
         if (l.ranges.isNotEmpty()) put("ranges", JsonArray(l.ranges.map { r -> buildJsonObject { put("from", r.from); put("to", r.to); put("height", r.height) } }))
         l.imported?.let { put("imported", JsonArray(it.map(::JsonPrimitive))) }
@@ -95,9 +98,10 @@ object LayerFiles {
         val out = HashMap<Int, List<HeightRange>>()
         Regex("""<object\s+id="(\d+)"\s*>(.*?)</object>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { obj ->
             val id = obj.groupValues[1].toIntOrNull() ?: return@forEach
-            val list = Regex("""<range\s+min_z="([^"]+)"\s+max_z="([^"]+)"\s*>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
-                val h = Regex("""<option\s+opt_key="layer_height"\s*>\s*([^<\s]+)\s*</option>""").find(r.groupValues[3])?.groupValues?.get(1)?.toDoubleOrNull()
-                val lo = r.groupValues[1].toDoubleOrNull(); val hi = r.groupValues[2].toDoubleOrNull()
+            val list = Regex("""<range\b([^>]*)>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
+                fun attr(name: String) = Regex("""\b$name\s*=\s*"([^"]*)"""").find(r.groupValues[1])?.groupValues?.get(1)?.toDoubleOrNull()
+                val h = Regex("""<option\s+opt_key="layer_height"\s*>\s*([^<\s]+)\s*</option>""").find(r.groupValues[2])?.groupValues?.get(1)?.toDoubleOrNull()
+                val lo = attr("min_z"); val hi = attr("max_z")
                 if (h == null || lo == null || hi == null || hi <= lo || h <= 0) null else HeightRange(lo, hi, h)
             }.toList()
             if (list.isNotEmpty()) out[id] = list

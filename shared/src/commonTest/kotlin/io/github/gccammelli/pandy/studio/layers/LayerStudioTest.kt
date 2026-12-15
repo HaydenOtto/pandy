@@ -248,3 +248,62 @@ class LayerLimitsMissingTest {
         assertTrue((s.state as SliceState.Failed).message.contains("layer height"))
     }
 }
+
+/** Regressions from the pull request's review. */
+class LayerReviewTest {
+    @Test fun whatIsLeftAboveAStepIsAlwaysSplittableIntoLegalLayers() {
+        // 0.55 mm, 0.15 mm first layer, 0.12–0.18 mm: not 0.18 + 0.18 + a 0.04 mm sliver, but 3 x 0.133.
+        val limits = LayerLimits(0.15, 0.18, 0.12, 0.18)
+        val p = LayerPlanner.plan(LayerPlanner.target(LayerHeights(ranges = listOf(HeightRange(0.0, 0.55, 0.18))), 0.55, limits), 0.55, limits)
+        LayerShapes.assertSound(p, 0.55, limits)
+        assertEquals(4, p.count)
+        val plate = LayerPlanner.plate(listOf(LayerInput("disc", 0.55, LayerPlanner.target(LayerHeights(ranges = listOf(HeightRange(0.0, 0.55, 0.18))), 0.55, limits), true)), limits, false)
+        assertTrue(plate.errors.isEmpty(), plate.errors.toString())
+    }
+
+    @Test fun anObjectThinnerThanTheFirstLayerSharesAStackToo() = runBlocking {
+        val s = Studio(StudioTestHost(), this); s.load().join()
+        s.addSample("ball", LayerShapes.sphere(10f)); s.addSample("sticker", Shapes.box(10f, 10f, 0.1f))
+        s.setLayers(s.scene.objects[0].id, LayerHeights(Adaptive(1.0)))
+        s.set("timelapse_type", Setting.One("1"))
+        val plan = s.layerPlan()!!
+        assertTrue(plan.shared); assertTrue(plan.errors.isEmpty(), plan.errors.toString())
+        val sticker = plan.objects[1]
+        assertTrue(sticker.profile!!.size > 4, sticker.profile.toString())
+        assertEquals(1, sticker.plan.count)
+        val longest = plan.objects[0].profile!!
+        assertEquals(longest.subList(0, sticker.profile!!.size), sticker.profile, "still a prefix of the tallest")
+    }
+
+    @Test fun aUniformObjectOnASharedStackReopensUniform() {
+        val objects = listOf(SceneObject("ball", LayerShapes.sphere(10f), Mat4.identity(), LayerHeights(Adaptive())), SceneObject("cube", Shapes.box(5f, 5f, 5f), Mat4.identity()))
+        val p = listOf(0.0, 0.2, 0.15, 0.2, 0.2, 0.1, 5.0, 0.1)
+        val read = ThreeMf.read(ThreeMf.writePlain(objects, null, listOf(p + listOf(20.0, 0.1), p))).map { it.layers }
+        assertEquals(listOf(LayerHeights(Adaptive()), LayerHeights.UNIFORM), read)
+        // Another slicer's file with only the profile still imports it.
+        val other = Zip.write(Zip.read(ThreeMf.writePlain(objects, null, listOf(null, p))).filterKeys { it != LayerFiles.PANDY }.toList())
+        assertEquals(LayerHeights(imported = p), ThreeMf.read(other)[1].layers)
+    }
+
+    @Test fun aMalformedIdOrAnEmptyRecordLeavesTheRestAlone() {
+        val p = listOf(0.0, 0.2, 0.15, 0.2, 0.2, 0.1, 5.0, 0.1)
+        val base = Zip.read(ThreeMf.writePlain(listOf(SceneObject("a", Shapes.box(5f, 5f, 5f), Mat4.identity()), SceneObject("b", Shapes.box(5f, 5f, 5f), Mat4.identity())), null, listOf(p, null)))
+        val json = """{"objects":[{"id":{"x":1},"adaptive":{}},{"id":[2]},{"id":1,"ranges":[{"from":0,"to":1,"height":"x"}]},{"id":2,"adaptive":{"quality":0.3}}]}"""
+        val read = ThreeMf.read(Zip.write(base.filterKeys { it != LayerFiles.PANDY }.toList() + (LayerFiles.PANDY to json.encodeToByteArray()))).map { it.layers }
+        assertEquals(LayerHeights(imported = p), read[0], "an unusable record doesn't wipe the engine profile")
+        assertEquals(LayerHeights(Adaptive(0.3)), read[1])
+    }
+
+    @Test fun rangeAttributesAreReadByName() {
+        val base = Zip.read(ThreeMf.writePlain(listOf(SceneObject("a", Shapes.box(5f, 5f, 5f), Mat4.identity()))))
+        val xml = """<objects><object id="1"><range max_z="1.5" min_z="0.5"><option opt_key="layer_height">0.1</option></range></object></objects>"""
+        val read = ThreeMf.read(Zip.write(base.toList() + (LayerFiles.RANGES to xml.encodeToByteArray()))).single().layers
+        assertEquals(LayerHeights(ranges = listOf(HeightRange(0.5, 1.5, 0.1))), read)
+    }
+
+    @Test fun aSliceWithNoLayersAtAllIsReported() {
+        val p = LayerShapes.adaptive(LayerShapes.sphere(10f))
+        val plate = PlateLayers(listOf(ObjectLayers("ball", 20.0, p, LayerPlanner.profile(p, p.count, 20.0))), emptyList(), emptyList(), false)
+        assertTrue(LayerPlanner.verify(emptyList(), plate, raft = false).single().startsWith("ball: none of its"))
+    }
+}

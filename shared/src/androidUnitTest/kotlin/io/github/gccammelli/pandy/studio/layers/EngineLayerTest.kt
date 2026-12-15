@@ -77,7 +77,8 @@ abstract class EngineLayerTest(private val engineId: String, env: String) {
             }
             val p = pb.command(listOf(cli!!.path) + job.arguments().let { it.dropLast(1) + extra + it.last() } + listOf("--outputdir", dir.path)).directory(dir)
                 .redirectErrorStream(true).redirectOutput(File(dir, "log.txt")).start()
-            assertTrue(p.waitFor(10, TimeUnit.MINUTES), "the slicer finished")
+            try { assertTrue(p.waitFor(10, TimeUnit.MINUTES), "the slicer finished") }
+            finally { if (p.isAlive) { p.destroyForcibly(); p.waitFor(30, TimeUnit.SECONDS) } } // never leave a slicer running
             val out = File(dir, SliceJob.OUTPUT).takeIf { it.isFile }?.readBytes()
             val outcome = SliceOutcome.parse(File(dir, "result.json").takeIf { it.isFile }?.readText())
             return SliceRun(outcome, p.exitValue(), out, System.currentTimeMillis() - started, File(dir, "log.txt").readLines().takeLast(40), dir)

@@ -56,7 +56,8 @@ slicer** again.
     the fastest the printer allows to the finest; **Smoothing** evens out sudden changes over up to ten layers, and
     **Keep the finest layers** stops it from thickening them.
   * **Height ranges**: layers of a set height between two heights (for example 0.1 mm for a detailed band). A range
-    wins over adaptive heights, and its layers are never thicker than asked.
+    wins over adaptive heights, and its layers are never thicker than asked, unless the printer's limits can't split
+    it (a range a few tenths of a millimetre from another boundary): then the sheet says which layers are thicker.
   * The chart shows the result, bed to top, with the printer's limits. Every layer stays within what the printer's
     nozzles allow, the first layer is the process's, a layer ends exactly on the object's top, and a layer boundary
     lands on flat steps and range ends where the limits allow it.
