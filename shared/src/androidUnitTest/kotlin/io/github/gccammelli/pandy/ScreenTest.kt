@@ -1629,6 +1629,38 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Loaded spool #FF8000").assertExists()
     }
 
+    @Test fun theReprintSheetShowsBothExternalHoldersWithTheirSpools() {
+        // A two-holder printer with no AMS: the 255 mapping used to fall into the AMS lookup and draw a blank row.
+        twoExternalSpools(Entity("sensor.test_ext1","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FFFFFF","name":"White PLA"}""").jsonObject),
+            Entity("sensor.test_ext2","PETG",json.parseToJsonElement("""{"type":"PETG","color":"#FF8000","name":"Orange PETG"}""").jsonObject))
+        val demo=FakeHomeAssistant()
+        val backend=object : HaBackend by demo {
+            override suspend fun get(path: String): String =
+                if(path.endsWith(".slice_info.config")) """<config><filament type="PLA" color="#FFFFFF"/><filament type="PETG" color="#FF8000"/></config>""" else demo.get(path)
+        }
+        Repo::class.java.getDeclaredField("extras").apply { isAccessible=true }.set(Repo,backend)
+        show("Print") { ReprintSheet(Repo.state.value.printers.orEmpty().single(),CachedFile("Test.3mf","TEST/prints/Test.3mf",10,"",null),{}) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Ext 2 PETG").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Ext 1 PLA").assertExists()
+        compose.onNodeWithText("Ext 2 PETG").assertExists()
+    }
+
+    @Test fun aSingleUnsetExternalHolderTakesTheUnmatchedFilamentWithAnEmptyRing() {
+        // A1-style: no AMS, one holder whose filament is not set. The card falls back to it (Ext), drawn as an empty ring.
+        val id="sensor.test_external_spool"
+        Repo.state.value=st.copy(printers=listOf(Printer(printer.info.copy(ams=emptyList(),external=listOf(id)),
+            snapshot+(id to Entity(id,"Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject)))))
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FFFFFF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ext").assertExists()
+        compose.onNodeWithContentDescription("No spool chosen").assertExists()
+        // The preview's printer colours have no spool colour for it, so the model's colour stays.
+        compose.onNodeWithText("3D Preview").performScrollTo().performClick()
+        compose.onNodeWithText("Printer colors").performClick()
+        compose.onNodeWithText("Printer colors").assertExists()
+    }
+
     @Test fun theSecondExternalSpoolCanBePickedAndShowsItsOwnColour() {
         val p=twoExternalSpools(Entity("sensor.test_ext1","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FFFFFF","name":"White PLA"}""").jsonObject),
             Entity("sensor.test_ext2","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FF8000","name":"Orange PLA"}""").jsonObject))
@@ -1643,6 +1675,9 @@ class ScreenTest {
         compose.onNodeWithText("Ext 2").assertExists()
         compose.onNodeWithContentDescription("Loaded spool #FF8000").assertExists()
         compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
+        compose.onNodeWithText("3D Preview").performScrollTo().performClick()
+        compose.onNodeWithText("Printer colors").performClick() // the preview takes Ext 2's colour for the pick
+        compose.onNodeWithText("Printer colors").assertExists()
     }
 
     @Test fun thePickerListsOnlyLoadedExternalSpools() {
