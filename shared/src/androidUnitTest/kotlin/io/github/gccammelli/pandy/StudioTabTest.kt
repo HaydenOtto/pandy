@@ -287,20 +287,70 @@ class StudioTabTest {
         assertNull(StudioSession.pluginUpdate)
     }
 
-    @Test fun theInstallWatchGivesUpWhenTheInstallerWasCancelled() {
+    @Test fun theInstallWatchGivesUpWhenTheInstallerWasCancelledAndStartsAgainForARetry() {
         pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
-        var installed = 0
+        val s = loadedStudio()
+        s.state = FAILED
         compose.mainClock.autoAdvance = false
-        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) { installed++ } }
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) }
         compose.onNodeWithText("Update slicer").performClick()
         compose.mainClock.advanceTimeBy(1000)
         compose.waitUntil(5000) { StudioSession.pluginInstalling != null }
         compose.mainClock.advanceTimeBy((io.github.gccammelli.pandy.studio.ui.INSTALL_WATCH_SECONDS + 5) * 1000L)
-        pluginVersion = "0.1.5" // installed later, outside the watch: Studio notices when it opens again
-        compose.mainClock.advanceTimeBy(5000)
-        assertEquals(0, installed)
+        assertEquals(FAILED, s.state)
         assertEquals("v0.1.5", StudioSession.pluginInstalling)
+        // Update again, the same release: a new watch, which sees it once Android installs it.
         compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Update again").performClick()
+        compose.waitUntil(5000) { installs == 2 }
+        pluginVersion = "0.1.5"
+        compose.mainClock.advanceTimeBy(1500)
+        compose.waitUntil(5000) { s.state == SLICE_IDLE }
+        assertNull(StudioSession.pluginInstalling)
+    }
+
+    /** Studio started for the session, its profiles loaded (loading resets the slice state). */
+    private fun loadedStudio(): io.github.gccammelli.pandy.studio.studio.Studio {
+        val s = StudioSession.start(host!!, "Bambu Lab X1 Carbon 0.4 nozzle")
+        val deadline = System.currentTimeMillis() + 10_000
+        while ((s.printer == null || s.loading) && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(10)
+        }
+        check(s.printer != null) { "Studio didn't load: ${s.loadError}" }
+        return s
+    }
+
+    private val FAILED = io.github.gccammelli.pandy.studio.studio.SliceState.Failed("too old", pluginUpdate = true)
+    private val SLICE_IDLE = io.github.gccammelli.pandy.studio.studio.SliceState.Idle
+
+    @Test fun anInstalledUpdateLeavesARunningSliceAlone() {
+        pluginVersion = "0.1.5"; StudioSession.pluginInstalling = "v0.1.5"
+        val s = loadedStudio()
+        val running = io.github.gccammelli.pandy.studio.studio.SliceState.Running("Slicing", null)
+        s.state = running
+        assertTrue(io.github.gccammelli.pandy.studio.ui.reconcilePluginUpdate(platform))
+        assertEquals(running, s.state)
+    }
+
+    @Test fun tappingUpdateAfterAndroidInstalledItJustClearsTheOffer() {
+        pluginVersion = "0.1.4"; StudioSession.pluginUpdate = v015; StudioSession.pluginInstalling = "v0.1.5"
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer() }
+        pluginVersion = "0.1.5"
+        compose.onNodeWithText("Update again").performClick()
+        compose.waitUntil(5000) { StudioSession.pluginInstalling == null }
+        assertEquals(0, installs); assertEquals(0, releaseReads)
+        assertNull(StudioSession.pluginUpdate)
+    }
+
+    @Test fun aStaleOfferSaysNothingNewerAfterItsCardGoes() {
+        pluginInstalled = true; pluginVersion = "0.1.5"; StudioSession.pluginUpdate = v015; StudioSession.pluginChecked = true
+        latestPlugin = Result.success(v015)
+        Nav.tab = STUDIO_TAB
+        show { Tabs(st, printer) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Update slicer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Update slicer").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Update the slicer").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("No newer slicer is published yet. Try again later.").assertExists()
     }
 
     @Test fun anUpdateInstalledWhileStudioWasAwayClearsItsOfferAndTheFailureItWasFor() {
@@ -316,14 +366,15 @@ class StudioTabTest {
 
     @Test fun anUpdateFromTheFailedSliceClearsTheFailureOnceInstalled() {
         pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
-        var installed = 0
-        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) { installed++ } }
+        val s = loadedStudio()
+        s.state = FAILED
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) }
         compose.onNodeWithText("Update slicer").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Update again").fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(0, installed, "Android hasn't installed it yet (or the user cancelled): the offer stays")
+        assertEquals(FAILED, s.state, "Android hasn't installed it yet (or the user cancelled): the offer stays")
         pluginVersion = "0.1.5"
         compose.mainClock.advanceTimeBy(1500)
-        compose.waitUntil(5000) { installed == 1 }
+        compose.waitUntil(5000) { s.state == SLICE_IDLE }
     }
 
     @Test fun aSliceThePluginIsTooOldForOffersTheUpdateRightThere() {

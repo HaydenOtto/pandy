@@ -67,6 +67,8 @@ object StudioSession {
     var pluginChecked = false
     /** The version an update was handed to Android's installer for, until it is installed. */
     var pluginInstalling by mutableStateOf<String?>(null)
+    /** Counts handoffs to Android's installer, so each one is watched afresh. */
+    var pluginAttempt by mutableStateOf(0)
     var notice by mutableStateOf<String?>(null)
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
 
@@ -160,7 +162,7 @@ object StudioSession {
     /** Back inside the tab; false at its first screen. */
     fun back(): Boolean = nav.back()
 
-    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; pluginUpdate = null; pluginChecked = false; pluginInstalling = null; nav.stack.clear(); nav.stack += StudioScreen.Home }
+    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; pluginUpdate = null; pluginChecked = false; pluginInstalling = null; pluginAttempt = 0; nav.stack.clear(); nav.stack += StudioScreen.Home }
 }
 
 /** Lets the user pick models and adds them to the plate being edited; a file that can't be opened is reported, the rest still open. */
@@ -256,8 +258,7 @@ fun StudioTab(p: Printer) {
     val nav = StudioSession.nav
     LaunchedEffect(Unit) {
         // An update installed while Studio was away: its offer goes, and so does the failure it was for.
-        if (reconcilePluginUpdate(ui) && (studio.state as? io.github.gccammelli.pandy.studio.studio.SliceState.Failed)?.pluginUpdate == true)
-            studio.state = io.github.gccammelli.pandy.studio.studio.SliceState.Idle
+        reconcilePluginUpdate(ui)
         checkPluginUpdate(ui)
     }
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }

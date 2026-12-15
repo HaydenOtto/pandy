@@ -79,7 +79,8 @@ suspend fun checkPluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi) {
     // Counted once it has an answer: leaving Studio mid-read leaves it for the next time Studio opens.
     val latest = try { ui.latestSlicerPlugin() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     StudioSession.pluginChecked = true
-    if (latest != null && pluginUpdateAvailable(installed, latest.version)) StudioSession.pluginUpdate = latest
+    // What is installed now: an update may have gone in while the release was read.
+    if (latest != null && pluginUpdateAvailable(ui.slicerPluginVersion() ?: installed, latest.version)) StudioSession.pluginUpdate = latest
 }
 
 /** The update's own disclosure: the same download as the first install ([SLICER_CONSENT]). */
@@ -104,6 +105,9 @@ fun reconcilePluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi): Boolean {
     val have = ui.slicerPluginVersion() ?: return false // not installed, or it can't say: not done yet
     if (pluginUpdateAvailable(have, target)) return false
     StudioSession.pluginInstalling = null; StudioSession.pluginUpdate = null
+    // The failed slice it was for, wherever the update was started; a slice running or done is left alone.
+    StudioSession.studio?.let { s -> if ((s.state as? io.github.gccammelli.pandy.studio.studio.SliceState.Failed)?.pluginUpdate == true)
+        s.state = io.github.gccammelli.pandy.studio.studio.SliceState.Idle }
     return true
 }
 
@@ -112,7 +116,7 @@ fun reconcilePluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi): Boolean {
  * Pandy's signature). [why]: what the update fixes, when a slice needed it.
  */
 @Composable
-fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled: () -> Unit = {}) {
+fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null) {
     val ui = LocalPlatform.current
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf<Float?>(null) }
@@ -124,9 +128,10 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled
     val handed = target != null
     // Android replaces the plugin in place: once its version reaches the one handed over, the offer goes. Looked at for
     // a few minutes only (the installer may have been cancelled); Studio looks again whenever it opens.
-    if (target != null) LaunchedEffect(target) {
+    // Each handoff watches afresh ([StudioSession.pluginAttempt]), also when the same release is tried again.
+    if (target != null) LaunchedEffect(target, StudioSession.pluginAttempt) {
         repeat(INSTALL_WATCH_SECONDS) {
-            if (reconcilePluginUpdate(ui)) { onInstalled(); return@LaunchedEffect }
+            if (reconcilePluginUpdate(ui)) return@LaunchedEffect
             kotlinx.coroutines.delay(1000)
         }
     }
@@ -149,14 +154,18 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled
             busy = true; error = null; progress = null
             scope.launch {
                 try {
-                    // Nothing newer published (the release isn't out yet): don't download the same plugin again.
+                    // Already installed meanwhile: nothing to do. Nothing newer published: don't download it again.
+                    if (reconcilePluginUpdate(ui)) return@launch
                     val have = ui.slicerPluginVersion()
                     val latest = ui.latestSlicerPlugin()
-                    if (have != null && !pluginUpdateAvailable(have, latest.version)) { error = NO_NEWER_SLICER; StudioSession.pluginUpdate = null }
+                    if (have != null && !pluginUpdateAvailable(have, latest.version)) {
+                        // Said where it outlives this card: the stale offer (and with it the card) goes.
+                        error = NO_NEWER_SLICER; StudioSession.notice = NO_NEWER_SLICER; StudioSession.pluginUpdate = null
+                    }
                     else {
                         StudioSession.pluginUpdate = latest
                         ui.updateSlicerPlugin(latest) { progress = it } // the release just checked, not a new read
-                        StudioSession.pluginInstalling = latest.version
+                        StudioSession.pluginInstalling = latest.version; StudioSession.pluginAttempt++
                     }
                 }
                 catch (e: CancellationException) { throw e }
