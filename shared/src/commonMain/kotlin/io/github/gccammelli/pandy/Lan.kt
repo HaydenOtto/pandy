@@ -940,7 +940,7 @@ class DirectPrinter(
                 } catch (e: Exception) {
                     // Whoever waits now hears why; anyone asking during the backoff waits for the next attempt instead.
                     if (!first.isCompleted) { first.completeExceptionally(e); if (firstReport === first) firstReport = CompletableDeferred() }
-                } finally { l.close(); link = null; onReport?.invoke() }
+                } finally { l.close(); if (link === l) link = null; onReport?.invoke() }
                 delay(wait)
                 wait = (wait * 2).coerceAtMost(30_000L)
             }
@@ -951,6 +951,7 @@ class DirectPrinter(
         running?.cancel(); running = null
         // The next start waits for a report from its own connection, not the one just stopped.
         reported = false
+        link = null // commands fail at once instead of reaching a connection that is closing
         if (firstReport.isCompleted) firstReport = CompletableDeferred()
         camJob?.cancel(); camJob = null; frame = null
     }
@@ -1021,6 +1022,8 @@ class DirectPrinter(
         val target = d.s("entity_id")
         // A command addressed to another device (one from Home Assistant's registry) is never sent to this printer.
         d.s("device_id")?.let { if (!it.startsWith("${config.serial}_")) throw ApiException(UNKNOWN_CONTROL) }
+        // Likewise an entity it doesn't have, also for the controls that don't need the row (light, speed).
+        if (path.endsWith("/light/turn_on") || path.endsWith("/light/turn_off") || path.endsWith("/select/select_option")) target?.let { knownRow(it) }
         when (val service = path.removePrefix("/api/services/")) {
             "light/turn_on", "light/turn_off" -> publish(buildJsonObject {
                 putJsonObject("system") {

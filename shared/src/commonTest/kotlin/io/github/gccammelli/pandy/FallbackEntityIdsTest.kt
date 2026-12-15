@@ -159,8 +159,8 @@ class FallbackEntityIdsTest {
             assertFalse(direct.ready, "a stopped printer's old report doesn't count")
             reports = false // the next connection comes up but never reports
             val both = PreferPrimaryBackend(direct, FakeHomeAssistant(), retryMs = 100, clock = clock)
-            // A command fails on the stopped connection: fall back.
-            assertTrue(runCatching { both.post("/api/services/light/turn_on", buildJsonObject { put("entity_id", "light.x") }.toString()) }.isFailure)
+            // A command fails on the stopped connection (stop() drops the link at once): fall back.
+            assertEquals("Not connected to the printer", runCatching { both.post("/api/services/light/turn_on", "{}") }.exceptionOrNull()?.message)
             assertFalse(both.usingPrimary)
             clockMs += 150
             assertNull(withTimeoutOrNull(500) { both.printers() }) // the new connection never reports
@@ -216,6 +216,22 @@ class FallbackEntityIdsTest {
         isReady = true
         both.ws(registry)
         assertEquals(3, primaryWs); assertTrue(both.usingPrimary)
+    }
+
+    @Test fun lightAndSpeedForAnotherPrintersEntityAreRefused() = runBlocking<Unit> {
+        val link = Link("""{"print":{"command":"push_status","gcode_state":"IDLE"}}""")
+        val direct = DirectPrinter(LanConfig("192.0.2.1", "TEST123", "test-code", "X1C"), true, { link })
+        try {
+            val own = direct.printers().single()
+            val before = link.sent.size
+            for ((service, id) in listOf("light/turn_on" to "light.x1c_other_chamber_light", "select/select_option" to "select.x1c_other_printing_speed")) {
+                val e = runCatching { direct.post("/api/services/$service", buildJsonObject { put("entity_id", id); put("option", "sport") }.toString()) }.exceptionOrNull()
+                assertEquals(DirectPrinter.UNKNOWN_CONTROL, e?.message, service)
+            }
+            assertEquals(before, link.sent.size)
+            direct.post("/api/services/light/turn_on", buildJsonObject { put("entity_id", own.ids["light.chamber_light"]!!) }.toString())
+            assertEquals(before + 1, link.sent.size)
+        } finally { direct.stop() }
     }
 
     @Test fun aControlThePrinterDoesNotKnowIsAnErrorThatDoesNotFallBack() = runBlocking<Unit> {
