@@ -70,7 +70,7 @@ class StudioTabTest {
 
     @Before fun demo() {
         Repo.stop()
-        val values = settings.apply { clear(); put("demo", "true") }
+        val values = mutableMapOf("demo" to "true")
         Repo.init(PlatformStorage(object : KeyValue {
             override fun getString(key: String) = values[key]
             override fun putString(key: String, value: String?) { if (value == null) values.remove(key) else values[key] = value }
@@ -99,9 +99,6 @@ class StudioTabTest {
         Repo.seeModelsTip()
         StudioSession.reset(); Nav.stack.clear(); Nav.tab = 1
     }
-
-    /** Repo keeps the storage of the first test that starts it: one settings map for every test. */
-    companion object { private val settings = mutableMapOf<String, String>() }
 
     @After fun stop() { Repo.stop(); StudioSession.reset(); Nav.stack.clear(); Nav.tab = 1 }
 
@@ -166,22 +163,26 @@ class StudioTabTest {
     }
 
     @Test fun thePrintSheetSaysWhichNozzlesThePlateIsFor() {
-        settings.remove("demo") // the real sheet: it checks the printer
-        val hf = withNozzle("high_flow_hardened_steel")
-        val pla = listOf(mapOf("id" to "1", "type" to "PLA", "color" to "#00AE42"))
-        Nav.tab = STUDIO_TAB
-        val forHighFlow = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla, listOf("High Flow"))
-        var print by androidx.compose.runtime.mutableStateOf(forHighFlow)
-        show { StudioPrintSheet(print, hf) {} }
-        compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle · High Flow").assertExists()
-        compose.onNodeWithText("This plate was sliced", substring = true).assertDoesNotExist()
-        evidence("print-sheet-high-flow")
-        // A plate sliced for Standard nozzles (before Pandy knew about them) is not sent to a High Flow one: the printer would refuse it.
-        print = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla)
-        evidence("print-sheet-standard-plate-on-high-flow")
-        compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle").assertExists()
-        compose.onNodeWithText("This plate was sliced for Standard nozzles, and ${hf.name} has High Flow nozzles. Slice it again in Studio.").assertExists()
-        evidence("print-sheet-standard-plate-on-high-flow")
+        // The real sheet, which checks the printer. Repo keeps the storage of whichever test started it first.
+        val store = Repo::class.java.getDeclaredField("store").apply { isAccessible = true }.get(Repo) as PlatformStorage
+        val demo = store.settings.getString("demo")
+        store.settings.putString("demo", null)
+        try {
+            val hf = withNozzle("high_flow_hardened_steel")
+            val pla = listOf(mapOf("id" to "1", "type" to "PLA", "color" to "#00AE42"))
+            Nav.tab = STUDIO_TAB
+            val forHighFlow = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla, listOf("High Flow"))
+            var print by androidx.compose.runtime.mutableStateOf(forHighFlow)
+            show { StudioPrintSheet(print, hf) {} }
+            compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle · High Flow").assertExists()
+            compose.onNodeWithText("This plate was sliced", substring = true).assertDoesNotExist()
+            evidence("print-sheet-high-flow")
+            // A plate sliced for Standard nozzles (before Pandy knew about them) is not sent to a High Flow one: the printer would refuse it.
+            print = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla)
+            compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle").assertExists()
+            compose.onNodeWithText("This plate was sliced for Standard nozzles, and ${hf.name} has High Flow nozzles. Slice it again in Studio.").assertExists()
+            evidence("print-sheet-standard-plate-on-high-flow")
+        } finally { store.settings.putString("demo", demo) }
     }
 
     @Test fun studioShowsTheConnectedPrintersHighFlowNozzle() {
