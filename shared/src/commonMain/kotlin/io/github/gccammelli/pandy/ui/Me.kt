@@ -1,5 +1,6 @@
 package io.github.gccammelli.pandy.ui
 
+import io.github.gccammelli.pandy.externalSpool
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -241,10 +242,12 @@ fun ReprintSheet(p: Printer, f: CachedFile, close: () -> Unit) {
                     Spacer(Modifier.width(8.dp)); T(x["type"] ?: "?", 13.sp, modifier = Modifier.width(60.dp))
                     T("→", 13.sp, C.Sub); Spacer(Modifier.width(8.dp))
                     val t = map?.getOrNull(i)
-                    if (t == null || t == 254) T("External spool", 13.sp, C.Sub)
-                    else if (t == 255) { // the second external holder has no AMS tray to look up
-                        SpoolDot(Color(p.external.getOrNull(1)?.takeIf { it.known }?.color ?: 0xFFDDDDDD))
-                        Spacer(Modifier.width(8.dp)); T("Ext 2 ${p.external.getOrNull(1)?.takeIf { it.known }?.type.orEmpty()}", 13.sp)
+                    if (t == null) T("External spool", 13.sp, C.Sub)
+                    else if (t == 254 || t == 255) { // an external holder has no AMS tray to look up
+                        val ext = p.externalSpool(t)?.takeIf { it.known }
+                        SpoolDot(Color(ext?.color ?: 0xFFDDDDDD))
+                        val name = if (p.info.external.size > 1) (if (t == 254) "Ext 1" else "Ext 2") else "Ext"
+                        Spacer(Modifier.width(8.dp)); T("$name ${ext?.type.orEmpty()}", 13.sp)
                     }
                     else {
                         val match = p.ams.asSequence().mapNotNull { (a, spools) -> a.slotForTrayId(t)?.let { a to spools.getOrNull(it) } }.firstOrNull()

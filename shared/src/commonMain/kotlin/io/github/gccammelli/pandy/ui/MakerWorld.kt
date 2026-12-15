@@ -86,6 +86,8 @@ import androidx.compose.ui.semantics.semantics
 import io.github.gccammelli.pandy.uploadPrint
 import io.github.gccammelli.pandy.isSingleSlot
 import io.github.gccammelli.pandy.unmatchedFallbackTray
+import io.github.gccammelli.pandy.externalSpool
+import io.github.gccammelli.pandy.externalTray
 import io.github.gccammelli.pandy.readPreviewMeshes
 import io.github.gccammelli.pandy.readProject
 import io.github.gccammelli.pandy.shortModel
@@ -687,12 +689,11 @@ private fun FilamentChip(type: String, colour: String?, slot: Int, p: Printer, e
     }.firstOrNull() else null
     val loaded = when {
         // Each external holder stands for itself: an empty Ext 1 must not borrow Ext 2's colour, nor an empty Ext 2 Ext 1's.
-        slot == 254 -> p.external.getOrNull(0)?.takeIf { it.known }
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }
+        slot == 254 || slot == 255 -> p.externalSpool(slot)?.takeIf { it.known }
         else -> loadedAms?.second
     }
     val trayLabel = when {
-        slot == 254 -> if (p.external.size > 1) "Ext 1" else "Ext"
+        slot == 254 -> if (p.info.external.size > 1) "Ext 1" else "Ext"
         slot == 255 -> "Ext 2"
         loadedAms == null -> "--"
         loadedAms.first.isSingleSlot() -> "HT"
@@ -743,8 +744,7 @@ private fun PreviewView(p: Printer, project: Project, plate: Int, auto: List<Int
     var colors by remember { mutableStateOf(false) }
     val modelColors = project.filaments.map { (_, colour) -> hexColor(colour) }
     fun spoolColor(slot: Int): Long? = when {
-        slot == 254 -> p.external.getOrNull(0)?.takeIf { it.known }?.color
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }?.color
+        slot == 254 || slot == 255 -> p.externalSpool(slot)?.takeIf { it.known }?.color
         slot >= 0 -> p.ams.asSequence().mapNotNull { (ams, spools) ->
             ams.slotForTrayId(slot)?.let { spools.getOrNull(it)?.takeIf { spool -> spool.known }?.color }
         }.firstOrNull()
@@ -930,9 +930,9 @@ private fun FilamentPicker(p: Printer, project: Project, index: Int, auto: List<
             }
         }
         // Only loaded holders, as for the AMS above: an empty one cannot be printed from, so the pick would be dropped.
-        p.external.forEachIndexed { i, spool -> if (!spool.known) return@forEachIndexed
-            val slotId = if (i == 0) 254 else 255
-            val label = if (p.external.size > 1) "External spool ${i + 1}" else "External spool"
+        p.external.forEach { spool -> if (!spool.known) return@forEach
+            val slotId = spool.externalTray
+            val label = if (p.info.external.size > 1) "External spool ${spool.slot + 1}" else "External spool"
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { choose(slotId) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SpoolDot(Color(spool.color), 28.dp, bordered = false); Spacer(Modifier.width(10.dp)); T(label, 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub); if (current == slotId) { Spacer(Modifier.width(8.dp)); T("✓", 18.sp, C.Accent, FontWeight.Bold) }
             }

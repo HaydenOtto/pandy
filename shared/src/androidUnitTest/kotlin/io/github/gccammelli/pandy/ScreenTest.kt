@@ -1594,8 +1594,12 @@ class ScreenTest {
     @Test fun aSingleExternalHolderStillTakesAnUnmatchedFilament() {
         // An A1-style printer, no AMS, one holder whose filament is not set: printing from it (254) stays the fallback.
         val id="sensor.test_external_spool"
-        val p=Printer(printer.info.copy(ams=emptyList(),external=listOf(id)),snapshot+(id to Entity(id,"Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject)))
+        val states=snapshot+(id to Entity(id,"Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject))
+        val p=Printer(printer.info.copy(ams=emptyList(),external=listOf(id)),states)
         assertEquals(254, p.unmatchedFallbackTray())
+        // Two holders configured but only an unset Ext 1 reporting: still one holder to print from, as before.
+        val two=Printer(printer.info.copy(ams=emptyList(),external=listOf(id,"sensor.test_ext2")),states)
+        assertEquals(254, two.unmatchedFallbackTray())
     }
 
     @Test fun aSecondExternalSpoolKeepsItsTrayWhenTheFirstHasNoState() {
@@ -1604,6 +1608,7 @@ class ScreenTest {
         val p=Printer(printer.info.copy(ams=emptyList(),external=listOf("sensor.test_ext1",ext2.id)),snapshot+(ext2.id to ext2))
         Repo.state.value=st.copy(printers=listOf(p))
         assertEquals(setOf(255), p.loadedTrayIds())
+        assertEquals(255, p.unmatchedFallbackTray()) // the one holder reporting, not the silent Ext 1
         prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FF8000"]}""".toByteArray())))
         compose.onNodeWithText("Next").performClick()
         compose.waitForIdle()

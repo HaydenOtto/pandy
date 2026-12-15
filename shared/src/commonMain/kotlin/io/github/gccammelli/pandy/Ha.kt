@@ -476,11 +476,9 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
         val n = if (a.isSingleSlot()) 1 else 4
         a to (1..n).map { slot -> a.trays[slot]?.let { states[it] }?.let { spoolFrom(it, slot) } }
     }
-    /** One entry per configured external holder, in holder order (index 0 is tray 254, index 1 tray 255). A holder whose
-     *  state has not arrived stays in place as an empty spool: dropping it would shift Ext 2 into Ext 1's tray id. */
-    val external: List<Spool> get() = info.external.mapIndexed { i, id ->
-        states[id]?.let { spoolFrom(it, i) } ?: Spool(id, i, "Empty", "", 0xFFDDDDDD, emptyList(), -1, false, true, null, null, null)
-    }
+    /** The external spools whose state has arrived. Each keeps its holder's place among the configured ones in [Spool.slot]
+     *  (see [externalTray]), so the list index is not a tray: with Ext 1's state missing, Ext 2 is first here. */
+    val external: List<Spool> get() = info.external.mapIndexedNotNull { i, id -> states[id]?.let { spoolFrom(it, i) } }
     fun amsNum(a: AmsInfo, key: String) = a.ids[key]?.let { states[it] }?.num
     /** An AMS unit's temperature in Celsius, whatever unit Home Assistant displays it in. */
     fun amsTemp(a: AmsInfo) = a.ids["sensor.ams_temp"]?.let { states[it] }?.celsius
@@ -823,11 +821,23 @@ fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty()
 /** The currently loaded absolute tray IDs (plus 254 and 255 for external spools). */
 fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->
     spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) } }
-}.toSet() + external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) else null }
+}.toSet() + external.mapNotNull { s -> if (s.known) s.externalTray else null }
 
-/** The tray a filament prints from when nothing matches it: on a printer with no AMS and a single external holder that
- *  holder (254), whose filament is often simply not set; otherwise none (-1), so two holders are never guessed between. */
-fun Printer.unmatchedFallbackTray(): Int = if (ams.isEmpty() && external.size <= 1) 254 else -1
+/** An external spool's tray id from its holder ([Spool.slot]): 254 for the first holder, 255 for the second. */
+val Spool.externalTray: Int get() = if (slot == 0) 254 else 255
+
+/** The external spool on tray 254 or 255, if its state has arrived. */
+fun Printer.externalSpool(tray: Int): Spool? = external.firstOrNull { it.externalTray == tray }
+
+/** The tray a filament prints from when nothing matches it: on a printer with no AMS and one external spool reporting, that
+ *  spool's holder, whose filament is often simply not set (254 when none reports); otherwise none (-1), so two holders are
+ *  never guessed between. */
+fun Printer.unmatchedFallbackTray(): Int = when {
+    ams.isNotEmpty() -> -1
+    external.isEmpty() -> 254
+    external.size == 1 -> external.single().externalTray
+    else -> -1
+}
 
 fun Printer.externalBadge(index: Int): String = if (external.size > 1) "Ext ${index + 1}" else "Ext"
 fun Printer.externalTitle(index: Int): String =
@@ -873,7 +883,7 @@ fun Printer.visibleExternalSpools(): List<Pair<Int, Spool>> =
 /** The loaded spools with their absolute tray IDs (254 and 255 for external spools), in AMS order. */
 fun Printer.loadedSpools(): List<Pair<Int, Spool>> =
     ams.flatMap { (a, spools) -> spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) to it } } } +
-        external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) to s else null }
+        external.mapNotNull { s -> if (s.known) s.externalTray to s else null }
 
 /** A colour as "#RRGGBB". */
 fun colorHex(c: Long) = "#" + (c and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
@@ -881,7 +891,7 @@ fun colorHex(c: Long) = "#" + (c and 0xFFFFFF).toString(16).padStart(6, '0').upp
 /** For each filament of a print, the loaded tray that matches best: same type and nearest colour; null if none fits. */
 fun autoMapping(p: Printer, filaments: List<Map<String, String>>): List<Int>? {
     val trays = p.ams.flatMap { (a, spools) -> spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) to it } } } +
-        p.external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) to s else null }
+        p.external.mapNotNull { s -> if (s.known) s.externalTray to s else null }
     if (trays.isEmpty() || filaments.isEmpty()) return null
     val mapped = filaments.map { f ->
         val want = hexColor(f["color"])
