@@ -30,6 +30,7 @@ import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.STANDARD_FLOW
 import io.github.gccammelli.pandy.nozzleFlowLabel
+import io.github.gccammelli.pandy.nozzleFlowName
 import io.github.gccammelli.pandy.nozzleFlowType
 import io.github.gccammelli.pandy.nozzleVolumeTypes
 import io.github.gccammelli.pandy.Printer
@@ -76,8 +77,7 @@ internal fun nozzleFlowBlock(print: StudioPrint, p: Printer): String? {
         return if (sliced == null && known.all { it == STANDARD_FLOW }) null else "Pandy doesn't know yet which nozzles ${p.name} has. Try again in a moment."
     }
     if ((sliced ?: List(now.size) { STANDARD_FLOW }) == now) return null
-    return "This plate was sliced for ${nozzleFlowLabel(sliced) ?: STANDARD_FLOW} nozzles, and ${p.name} has " +
-        "${nozzleFlowLabel(now) ?: STANDARD_FLOW} nozzles. Slice it again in Studio."
+    return "This plate was sliced for ${nozzleFlowName(sliced)} nozzles, and ${p.name} has ${nozzleFlowName(now)} nozzles. Slice it again in Studio."
 }
 
 /** A spool chosen for a filament: its tray, and what it held then, so another spool put in that tray isn't printed from unseen. */

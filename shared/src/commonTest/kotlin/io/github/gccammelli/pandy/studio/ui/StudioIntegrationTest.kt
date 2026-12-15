@@ -409,6 +409,8 @@ class StudioIntegrationTest {
         assertNull(studioPrintBlock(standard, x2d("hardened_steel", null)))
         assertEquals("Pandy doesn't know yet which nozzles $name has. Try again in a moment.", studioPrintBlock(standard, x2d("high_flow_hardened_steel", null)),
             "the nozzle that reported is High Flow: the printer would refuse a Standard plate")
+        assertNull(studioPrintBlock(plate(pla, preset = "Bambu Lab H2C 0.4 nozzle"),
+            printer("H2C", "sensor.left_nozzle_type" to "high_flow_hardened_steel", "sensor.right_nozzle_type" to "hardened_steel")), "the H2C's rack: as before")
         assertNull(studioPrintBlock(plate(pla), printer("X1C", "sensor.nozzle_type" to "unknown")))
         assertNull(studioPrintBlock(plate(pla), printer()), "the demo X1C's hardened steel nozzle")
     }

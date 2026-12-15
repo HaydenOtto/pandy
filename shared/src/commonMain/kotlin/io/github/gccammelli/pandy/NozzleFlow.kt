@@ -44,6 +44,9 @@ fun nozzleVolumeTypes(p: Printer): List<String>? {
     } else listOf(flow(p.state("sensor.nozzle_type"), p.state("sensor.nozzle_diameter")) ?: return null)
 }
 
+/** [nozzleFlowLabel], "Standard" for standard nozzles only. */
+fun nozzleFlowName(types: List<String>?): String = nozzleFlowLabel(types) ?: STANDARD_FLOW
+
 /**
  * "High Flow", or "High Flow left, Standard right" when the nozzles differ; null for standard nozzles only. [short]
  * names them as Bambu's nozzle labels do ("HF", "TPU HF"), and leaves out a standard nozzle ("HF left").

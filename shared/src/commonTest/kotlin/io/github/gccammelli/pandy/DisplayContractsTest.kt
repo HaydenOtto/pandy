@@ -14,6 +14,9 @@ class DisplayContractsTest {
         assertEquals("Future firmware state",stageText("future_firmware_state"))
         assertEquals("--",minutes(null)); assertEquals("1h 5min",minutes(65.8))
         assertEquals("High flow hardened steel",nozzleType("high_flow_hardened_steel"))
+        for((t,label) in listOf("high_flow_tungsten_carbide" to "High flow tungsten carbide","tpu_high_flow" to "TPU high flow",
+            "e3d_high_flow_hardened_steel" to "E3D high flow hardened steel","e3d_high_flow_stainless_steel" to "E3D high flow stainless steel",
+            "e3d_high_flow_tungsten_carbide" to "E3D high flow tungsten carbide")) assertEquals(label,nozzleType(t))
         assertEquals("",nozzleType(null)); assertEquals("New alloy",nozzleType("new_alloy"))
     }
     @Test fun firmwarePreparationStagesHaveReadableLabels() {
