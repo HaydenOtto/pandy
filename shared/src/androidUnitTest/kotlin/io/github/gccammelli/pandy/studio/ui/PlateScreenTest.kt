@@ -370,4 +370,31 @@ class PlateScreenTest {
         compose.onNodeWithContentDescription("Remove range").performScrollTo().performClick()
         compose.runOnIdle { assertTrue(ball.layers.isUniform) }
     }
+
+    @Test fun theRangeEditorExplainsEveryMistakeAndTheQualityWords() {
+        studio.addSample("Cube", Shapes.box(20f, 20f, 20f))
+        val o = scene.objects.single()
+        studio.setLayers(o.id, io.github.gccammelli.pandy.studio.layers.LayerHeights(ranges = listOf(io.github.gccammelli.pandy.studio.layers.HeightRange(1.0, 2.0, 0.1),
+            io.github.gccammelli.pandy.studio.layers.HeightRange(3.0, 4.0, 0.1))))
+        show()
+        text("2 ranges").performClick()
+        compose.onNodeWithTag("layers-add-range").performScrollTo().performClick()
+        compose.onNodeWithTag("range-from").performTextReplacement("x"); text("Enter numbers").assertExists()
+        compose.onNodeWithTag("range-from").performTextReplacement("5"); compose.onNodeWithTag("range-to").performTextReplacement("4")
+        text("\"To\" must be above \"from\"").assertExists()
+        compose.onNodeWithTag("range-from").performTextReplacement("25"); compose.onNodeWithTag("range-to").performTextReplacement("30")
+        compose.onNodeWithTag("range-height").performTextReplacement("0.1")
+        text("The object is 20 mm tall").assertExists()
+        compose.onNodeWithTag("range-add").performClick() // refused: nothing added
+        compose.runOnIdle { assertEquals(2, o.layers.ranges.size) }
+        text("Cancel").performClick()
+        compose.onNodeWithTag("layers-add-range").assertExists()
+        text("Adaptive").performClick()
+        compose.runOnIdle { studio.setLayers(o.id, o.layers.copy(adaptive = io.github.gccammelli.pandy.studio.layers.Adaptive(0.1))) }
+        text("Faster").assertExists()
+        compose.runOnIdle { studio.setLayers(o.id, o.layers.copy(adaptive = io.github.gccammelli.pandy.studio.layers.Adaptive(0.9))) }
+        text("Finer").assertExists()
+        compose.runOnIdle { studio.setLayers(o.id, o.layers.copy(adaptive = null)) }
+        text("Every layer 0.2 mm, the process's height, apart from the ranges below.").assertExists()
+    }
 }

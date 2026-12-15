@@ -403,7 +403,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
             .mapNotNull { it.trim().toDoubleOrNull() }
         val layer = option("layer_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: return null
         val first = option("initial_layer_print_height")?.toDoubleOrNull()?.takeIf { it > 0 } ?: layer
-        return runCatching { LayerLimits.of(numbers(p["nozzle_diameter"]), numbers(p["min_layer_height"]), numbers(p["max_layer_height"]), layer, first) }.getOrNull()
+        return LayerLimits.of(numbers(p["nozzle_diameter"]), numbers(p["min_layer_height"]), numbers(p["max_layer_height"]), layer, first)
     }
 
     /**

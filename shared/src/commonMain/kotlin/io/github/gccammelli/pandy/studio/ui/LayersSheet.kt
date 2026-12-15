@@ -55,9 +55,9 @@ private fun mm(v: Double) = LayerPlanner.formatNumber(kotlin.math.round(v * 1000
 @Composable
 fun LayersSheet(studio: Studio, o: PlateObject, onDismiss: () -> Unit) = Sheet(onDismiss, "Layer heights · ${o.name}", confirm = null) {
     val layers = o.layers
-    val plan = remember(studio.scene.version, layers, studio.overrides.toMap(), studio.printer, studio.process, studio.filaments.size) {
-        runCatching { studio.layerPlan() }.getOrNull()
-    }
+    val plan = remember(studio.scene.version, layers, studio.overrides.toMap(), studio.printer, studio.process, studio.filaments.size) { studio.layerPlan() }
+    val names = studio.scene.objects.map { it.name }
+    val (notes, errors) = plan?.let { LayerPlanner.forObject(o.name, names, it.notes) to LayerPlanner.forObject(o.name, names, it.errors) } ?: (emptyList<String>() to emptyList())
     val mine = plan?.objects?.getOrNull(studio.scene.objects.indexOf(o))
     val limits = studio.layerLimits()
     Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
@@ -91,10 +91,8 @@ fun LayersSheet(studio: Studio, o: PlateObject, onDismiss: () -> Unit) = Sheet(o
             T("${mine.plan.count} layers · ${mm(mine.plan.thinnest)}–${mm(mine.plan.thickest)} mm · printer allows ${mm(limits.min)}–${mm(limits.max)} mm", 13.sp, C.Sub,
                 modifier = Modifier.testTag("layers-summary"))
         }
-        plan?.notes?.filter { n -> !n.contains(":") || n.startsWith("${o.name}:") || plan.objects.none { n.startsWith("${it.name}:") } }?.forEach { Gap(6.dp); T(it, 13.sp, C.Sub, lh = 18.sp) }
-        val names = studio.scene.objects.map { it.name }
-        fun about(text: String, name: String) = text.startsWith("$name:") || text.startsWith("$name is ")
-        plan?.errors?.filter { e -> about(e, o.name) || names.none { about(e, it) } }?.forEach {
+        notes.forEach { Gap(6.dp); T(it, 13.sp, C.Sub, lh = 18.sp) }
+        errors.forEach {
             Gap(6.dp); T(it, 13.sp, C.Red, lh = 18.sp, modifier = Modifier.testTag("layers-error"))
         }
 
@@ -134,9 +132,8 @@ private fun SliderRow(label: String, value: Float, range: ClosedFloatingPointRan
 private fun LayerChart(heights: DoubleArray, tops: DoubleArray, min: Double, max: Double) {
     val accent = C.Accent; val line = C.Line; val sub = C.Sub
     Canvas(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(10.dp)).background(C.Fill).testTag("layers-chart")) {
-        val top = tops.lastOrNull() ?: return@Canvas
-        if (top <= 0) return@Canvas
-        val span = (max - min).takeIf { it > 1e-9 } ?: 1.0
+        val top = tops.last() // a plan has its first layer at least, so a top above the bed
+        val span = kotlin.math.max(max - min, 1e-9)
         fun y(h: Double) = size.height - 8f - ((h - min) / span).toFloat().coerceIn(0f, 1f) * (size.height - 16f)
         drawLine(line, Offset(0f, y(max)), Offset(size.width, y(max)), 1f)
         drawLine(line, Offset(0f, y(min)), Offset(size.width, y(min)), 1f)

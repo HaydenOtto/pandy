@@ -71,13 +71,16 @@ data class LayerLimits(val first: Double, val layer: Double, val min: Double, va
          * nozzle, as in the engines; over several nozzles, the narrowest range, so any nozzle can print every layer.
          * The process's own layer height widens the range, as the engines do.
          */
+        /** A per-nozzle value: nozzle [i]'s, else the last one given (a list may name one value for all), else [default]. */
+        private fun nth(values: List<Double>, i: Int, default: Double) = values.getOrNull(i) ?: values.lastOrNull() ?: default
+
         fun of(nozzles: List<Double>, mins: List<Double>, maxs: List<Double>, layer: Double, first: Double): LayerLimits {
             val count = maxOf(nozzles.size, mins.size, maxs.size, 1)
             var lo = ENGINE_MIN; var hi = Double.MAX_VALUE
             for (i in 0 until count) {
-                val nozzle = nozzles.getOrElse(i) { nozzles.lastOrNull() ?: 0.4 }
-                val m = mins.getOrElse(i) { mins.lastOrNull() ?: 0.0 }.let { if (it == 0.0) DEFAULT_MIN else max(ENGINE_MIN, it) }
-                val x = maxs.getOrElse(i) { maxs.lastOrNull() ?: 0.0 }.let { max(m, if (it == 0.0) 0.75 * nozzle else it) }
+                val nozzle = nth(nozzles, i, 0.4)
+                val m = nth(mins, i, 0.0).let { if (it == 0.0) DEFAULT_MIN else max(ENGINE_MIN, it) }
+                val x = nth(maxs, i, 0.0).let { max(m, if (it == 0.0) 0.75 * nozzle else it) }
                 lo = max(lo, m); hi = min(hi, x)
             }
             if (lo > hi) hi = lo
@@ -212,7 +215,7 @@ object LayerPlanner {
         val src = v.copyOf()
         for (i in v.indices) {
             var s = 0.0; var ws = 0.0
-            for (k in -r..r) { val j = i + k; if (j < 0 || j > src.lastIndex) continue; s += src[j] * w[k + r]; ws += w[k + r] }
+            for (k in max(-r, -i)..min(r, src.lastIndex - i)) { s += src[i + k] * w[k + r]; ws += w[k + r] }
             val smoothed = s / ws
             v[i] = if (keepMin) min(src[i], smoothed) else smoothed
         }
@@ -226,7 +229,7 @@ object LayerPlanner {
         while (i + 2 < profile.size && profile[i + 2] <= z) i += 2
         if (i + 2 >= profile.size) return profile[i + 1]
         val z1 = profile[i]; val z2 = profile[i + 2]
-        return if (z2 - z1 < EPS) profile[i + 3] else profile[i + 1] + (profile[i + 3] - profile[i + 1]) * (z - z1) / (z2 - z1)
+        return profile[i + 1] + (profile[i + 3] - profile[i + 1]) * (z - z1) / (z2 - z1) // z1 <= z < z2: never the same height
     }
 
     /**
@@ -241,8 +244,8 @@ object LayerPlanner {
         val features = landings(target.features + extra + height, height, limits)
         var fi = 0
         while (z < height - 1e-7) {
-            while (fi < features.size && features[fi] <= z + 1e-7) fi++
-            val f = if (fi < features.size) features[fi] else height
+            while (features[fi] <= z + 1e-7) fi++ // the last feature is the top, above z
+            val f = features[fi]
             val gap = f - z
             var h = desired(target, z, limits)
             // Within two layers of a feature, split what is left evenly; also when the step would leave a rest that can't be split
@@ -273,7 +276,6 @@ object LayerPlanner {
         // target (and must reach into bin i). The thickest such layer wins; shrinking from the maximum instead would let
         // a thin stretch further up thin this layer too (a stray extra layer before a range).
         val lo = floor(z / target.bin + 1e-4).toInt().coerceAtLeast(0)
-        if (lo > target.values.lastIndex) return limits.max
         var best = 0.0; var m = Double.MAX_VALUE; var i = lo
         while (i <= target.values.lastIndex) {
             val start = i * target.bin - z
@@ -439,7 +441,7 @@ object LayerPlanner {
     fun sharedProfile(stack: LayerPlan, tops: List<Double>): Pair<List<Double>, List<Int>> {
         // A top inside the first layer's lower part would leave its object two points, fewer than the engines read: a
         // point halfway up gives it three (inert, like the others).
-        val first = if (stack.count > 0) stack.heights[0] else 0.0
+        val first = stack.heights[0] // a plan always has its first layer
         val stops = (tops + tops.filter { it < 0.75 * first }.map { it / 2 }).distinct().sorted()
         val out = ArrayList<Double>(); val endAt = HashMap<Double, Int>()
         fun point(z: Double, h: Double) {
@@ -502,6 +504,15 @@ object LayerPlanner {
         }
     }
 
+    /**
+     * The plate's messages an object's sheet shows: its own ("Name: …" or "Name is …") and the plate's (about no object
+     * in [names]), not another object's.
+     */
+    fun forObject(name: String, names: List<String>, messages: List<String>): List<String> {
+        fun about(text: String, n: String) = text.startsWith("$n:") || text.startsWith("$n is ")
+        return messages.filter { about(it, name) || names.none { n -> about(it, n) } }
+    }
+
     /** G-code layer heights are written with three decimals or more. */
     const val GCODE_Z = 0.0011
 
@@ -511,12 +522,12 @@ object LayerPlanner {
     /** Plain decimal (no exponent), the shortest digits that read back as the same double. */
     fun formatNumber(v: Double): String {
         val s = v.toString()
-        val e = s.indexOfFirst { it == 'E' || it == 'e' }
+        val e = s.indexOf('E')
         if (e < 0) return s
         // Kotlin writes tiny and huge values with an exponent; the 3MF readers want plain decimals: move the point.
         val neg = s.startsWith('-')
         val mantissa = s.substring(if (neg) 1 else 0, e); val exp = s.substring(e + 1).toInt()
-        val point = mantissa.indexOf('.').let { if (it < 0) mantissa.length else it }
+        val point = mantissa.indexOf('.') // Kotlin writes d.dddE±x
         val digits = mantissa.replace(".", "")
         val at = point + exp
         val plain = when {

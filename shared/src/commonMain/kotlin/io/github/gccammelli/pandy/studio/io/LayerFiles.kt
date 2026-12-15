@@ -62,7 +62,7 @@ object LayerFiles {
                 val o = e as? JsonObject ?: return@forEach
                 val i = (o["id"] as? JsonPrimitive)?.intOrNull ?: return@forEach
                 // A record that says nothing usable (and isn't an explicit "uniform") keeps what the engines' files said.
-                decode(o)?.takeIf { !it.isUniform || o["uniform"] == JsonPrimitive(true) }?.let { byIndex[i] = it }
+                decode(o).takeIf { !it.isUniform || o["uniform"] == JsonPrimitive(true) }?.let { byIndex[i] = it }
             }
         }
         return byIndex.mapNotNull { (i, l) -> order.getOrNull(i - 1)?.let { it to l } }.toMap()
@@ -76,28 +76,34 @@ object LayerFiles {
         l.imported?.let { put("imported", JsonArray(it.map(::JsonPrimitive))) }
     }
 
-    private fun decode(o: JsonObject): LayerHeights? = runCatching {
+    /** A number in [o] at [key]: null when missing or not a number. */
+    private fun number(o: JsonObject, key: String): Double? = (o[key] as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+    /** Numbers of a JSON array, or null when it isn't one or any item isn't a number. */
+    private fun numbers(e: kotlinx.serialization.json.JsonElement?): List<Double>? =
+        (e as? JsonArray)?.map { (it as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return null }
+
+    private fun decode(o: JsonObject): LayerHeights {
         val a = o["adaptive"] as? JsonObject
-        LayerHeights(
-            adaptive = a?.let { runCatching { Adaptive((it["quality"]?.jsonPrimitive?.doubleOrNull ?: 0.5).coerceIn(0.0, 1.0),
-                (it["smoothing"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, Adaptive.MAX_SMOOTHING), it["keep_min"]?.jsonPrimitive?.booleanOrNull ?: false) }.getOrNull() },
+        return LayerHeights(
+            adaptive = a?.let {
+                Adaptive((number(it, "quality") ?: 0.5).coerceIn(0.0, 1.0), (number(it, "smoothing")?.toInt() ?: 0).coerceIn(0, Adaptive.MAX_SMOOTHING),
+                    (it["keep_min"] as? JsonPrimitive)?.booleanOrNull == true)
+            },
             // A bad value drops only its own range or profile, not the object's other settings.
             ranges = (o["ranges"] as? JsonArray)?.mapNotNull { r ->
-                runCatching {
-                    val ro = r.jsonObject
-                    val v = listOf("from", "to", "height").map { ro.getValue(it).jsonPrimitive.content.toDouble() }
-                    HeightRange(v[0], v[1], v[2])
-                }.getOrNull()
+                val v = (r as? JsonObject)?.let { ro -> listOf("from", "to", "height").map { number(ro, it) ?: return@mapNotNull null } } ?: return@mapNotNull null
+                HeightRange(v[0], v[1], v[2])
             }.orEmpty(),
-            imported = runCatching { (o["imported"] as? JsonArray)?.map { it.jsonPrimitive.content.toDouble() } }.getOrNull()?.takeIf { it.size >= 6 && it.size % 2 == 0 },
+            imported = numbers(o["imported"])?.takeIf { it.size >= 6 && it.size % 2 == 0 },
         )
-    }.getOrNull()
+    }
 
     /** The layer heights of layer_config_ranges.xml: object number to its ranges that set "layer_height". */
     private fun ranges(xml: String): Map<Int, List<HeightRange>> {
         val out = HashMap<Int, List<HeightRange>>()
-        Regex("""<object\s+id="(\d+)"\s*>(.*?)</object>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { obj ->
-            val id = obj.groupValues[1].toIntOrNull() ?: return@forEach
+        Regex("""<object\s+id="(\d{1,9})"\s*>(.*?)</object>""", RegexOption.DOT_MATCHES_ALL).findAll(xml).forEach { obj ->
+            val id = obj.groupValues[1].toInt()
             val list = Regex("""<range\b([^>]*?)(?<!/)>(.*?)</range>""", RegexOption.DOT_MATCHES_ALL).findAll(obj.groupValues[2]).mapNotNull { r ->
                 fun attr(name: String) = Regex("""\b$name\s*=\s*"([^"]*)"""").find(r.groupValues[1])?.groupValues?.get(1)?.toDoubleOrNull()
                 val h = Regex("""<option\s+opt_key="layer_height"\s*>\s*([^<\s]+)\s*</option>""").find(r.groupValues[2])?.groupValues?.get(1)?.toDoubleOrNull()
