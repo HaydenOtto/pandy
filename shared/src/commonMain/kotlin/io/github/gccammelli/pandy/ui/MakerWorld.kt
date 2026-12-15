@@ -685,8 +685,9 @@ private fun FilamentChip(type: String, colour: String?, slot: Int, p: Printer, e
         ams.slotForTrayId(slot)?.let { ams to spools.getOrNull(it) }
     }.firstOrNull() else null
     val loaded = when {
-        slot == 254 -> p.external.firstOrNull { it.known }
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known } ?: p.external.firstOrNull { it.known }
+        // Each external holder stands for itself: an empty Ext 1 must not borrow Ext 2's colour, nor an empty Ext 2 Ext 1's.
+        slot == 254 -> p.external.getOrNull(0)?.takeIf { it.known }
+        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }
         else -> loadedAms?.second
     }
     val trayLabel = when {
@@ -741,8 +742,8 @@ private fun PreviewView(p: Printer, project: Project, plate: Int, auto: List<Int
     var colors by remember { mutableStateOf(false) }
     val modelColors = project.filaments.map { (_, colour) -> hexColor(colour) }
     fun spoolColor(slot: Int): Long? = when {
-        slot == 254 -> p.external.firstOrNull { it.known }?.color
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }?.color ?: p.external.firstOrNull { it.known }?.color
+        slot == 254 -> p.external.getOrNull(0)?.takeIf { it.known }?.color
+        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }?.color
         slot >= 0 -> p.ams.asSequence().mapNotNull { (ams, spools) ->
             ams.slotForTrayId(slot)?.let { spools.getOrNull(it)?.takeIf { spool -> spool.known }?.color }
         }.firstOrNull()
@@ -927,7 +928,8 @@ private fun FilamentPicker(p: Printer, project: Project, index: Int, auto: List<
                 Spacer(Modifier.width(10.dp)); T(if (ams.isSingleSlot()) "AMS HT" else "AMS ${ams.index} · slot ${slot % 4 + 1}", 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub); if (slot == current) { Spacer(Modifier.width(8.dp)); T("✓", 18.sp, C.Accent, FontWeight.Bold) }
             }
         }
-        p.external.forEachIndexed { i, spool ->
+        // Only loaded holders, as for the AMS above: an empty one cannot be printed from, so the pick would be dropped.
+        p.external.forEachIndexed { i, spool -> if (!spool.known) return@forEachIndexed
             val slotId = if (i == 0) 254 else 255
             val label = if (p.external.size > 1) "External spool ${i + 1}" else "External spool"
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { choose(slotId) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1571,6 +1571,39 @@ class ScreenTest {
         compose.onNodeWithText("Ext").assertExists()
         org.junit.Assert.assertTrue(commands.isEmpty())
     }
+    private fun twoExternalSpools(first: Entity, second: Entity): Printer {
+        val p=Printer(printer.info.copy(ams=emptyList(),external=listOf(first.id,second.id)),snapshot+(first.id to first)+(second.id to second))
+        Repo.state.value=st.copy(printers=listOf(p))
+        return p
+    }
+
+    @Test fun anEmptyFirstExternalSpoolDoesNotBorrowTheSecondOnesColour() {
+        // No AMS, Ext 1 empty, orange ABS on Ext 2, a PLA model: nothing matches, so the card falls back to Ext 1, which is empty.
+        twoExternalSpools(Entity("sensor.test_ext1","Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject),
+            Entity("sensor.test_ext2","ABS",json.parseToJsonElement("""{"type":"ABS","color":"#FF8000","name":"Orange ABS"}""").jsonObject))
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FFFFFF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ext 1").assertExists()
+        compose.onNodeWithContentDescription("No spool chosen").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FF8000").assertDoesNotExist()
+    }
+
+    @Test fun thePickerListsOnlyLoadedExternalSpools() {
+        // Ext 1 loaded, Ext 2 empty: offering Ext 2 would be a pick that is silently dropped, so it is not listed.
+        twoExternalSpools(Entity("sensor.test_ext1","PLA",json.parseToJsonElement("""{"type":"PLA","color":"#FFFFFF","name":"White PLA"}""").jsonObject),
+            Entity("sensor.test_ext2","Empty",json.parseToJsonElement("""{"type":"","empty":"true"}""").jsonObject))
+        prepareModel(modelBytes(mapOf("Metadata/project_settings.config" to """{"filament_type":["PLA"],"filament_colour":["#FFFFFF"]}""".toByteArray())))
+        compose.onNodeWithText("Next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ext 1").assertExists()
+        compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertExists()
+        compose.onNodeWithText("Ext 1").performScrollTo().performClick()
+        compose.onNodeWithText("Please select filament").assertExists()
+        compose.onNodeWithText("External spool 1").assertExists()
+        compose.onNodeWithText("External spool 2").assertDoesNotExist()
+    }
+
     @Test fun rootNavigationReachesPrinterAndAccountDestinations() {
         show("Devices") { Root() }
         for ((screen,title) in listOf(
