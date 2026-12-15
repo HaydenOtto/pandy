@@ -50,7 +50,12 @@ slicer** again.
   installed, Studio opens on the plugin's default engine.
 * **Presets**: the selected engine's printer, filament and process presets, read from the plugin. A new plate starts on the
   printer selected in Pandy.
-* **Slice**, then **Preview** shows the layers, time and filament.
+* **Slice**, then **Preview** shows the layers, time and filament. A plate for the connected printer is sliced for the
+  nozzles it reports: with a High Flow (or TPU or E3D High Flow) nozzle, Studio shows "HF" next to the printer and the
+  slicer uses that nozzle's settings, as Bambu Studio does after syncing the printer. The printer refuses a file sliced
+  for other nozzles, so the print sheet does too, and asks to slice again. This needs a slicer plugin newer
+  than 0.1.4; an older one says so instead of slicing for Standard nozzles. In Home Assistant mode an E3D High Flow nozzle
+  looks like a standard one (the integration names them alike), so for it use Pandy's direct LAN connection.
 * **Print** opens Pandy's print sheet: the printer, which loaded spool each filament uses, and the usual options.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
   ([LAN Only and Developer Mode](setup.md)), as for every other print Pandy starts.

@@ -44,8 +44,12 @@ class StudioNav {
     fun back(): Boolean = if (stack.size > 1) { stack.removeAt(stack.lastIndex); true } else false
 }
 
-/** A sliced plate, ready for the printer: the file, the printer preset it was sliced for and the filaments it uses. */
-class StudioPrint(val file: ByteArray, val name: String, val printer: String, val filaments: List<Map<String, String>>)
+/**
+ * A sliced plate, ready for the printer: the file, the printer preset it was sliced for and the filaments it uses.
+ * [nozzleVolumeTypes]: the nozzle flow types it was sliced for, left first (null: Standard nozzles).
+ */
+class StudioPrint(val file: ByteArray, val name: String, val printer: String, val filaments: List<Map<String, String>>,
+                  val nozzleVolumeTypes: List<String>? = null)
 
 /** The Studio tab's state, kept while the user is on Pandy's other tabs: the plate, where they were, files to open. */
 object StudioSession {
@@ -236,7 +240,11 @@ fun StudioTab(p: Printer) {
         GetSlicer()
         return
     }
-    val studio = remember { StudioSession.start(host, printerPreset(p.model, p.state("sensor.nozzle_diameter"))) }
+    val preset = printerPreset(p.model, p.state("sensor.nozzle_diameter"))
+    val studio = remember { StudioSession.start(host, preset) }
+    // Slices for the connected printer's nozzles: a High Flow nozzle needs a plate sliced for it, or the printer refuses it.
+    val flow = io.github.gccammelli.pandy.nozzleVolumeTypes(p)
+    LaunchedEffect(studio, preset, flow) { studio.setConnectedNozzles(preset, flow) }
     val nav = StudioSession.nav
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }
     CompositionLocalProvider(LocalPlatform provides host) {

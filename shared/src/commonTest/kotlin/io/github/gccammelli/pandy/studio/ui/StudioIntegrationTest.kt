@@ -10,6 +10,8 @@ import io.github.gccammelli.pandy.Printer
 import io.github.gccammelli.pandy.printers
 import io.github.gccammelli.pandy.ui.debugDownload
 import io.github.gccammelli.pandy.loadedSpools
+import io.github.gccammelli.pandy.nozzleFlowLabel
+import io.github.gccammelli.pandy.nozzleVolumeTypes
 import io.github.gccammelli.pandy.studio.io.SceneObject
 import io.github.gccammelli.pandy.studio.io.Stl
 import io.github.gccammelli.pandy.studio.io.ThreeMf
@@ -355,6 +357,57 @@ class StudioIntegrationTest {
             assertEquals("Pandy doesn't know $name's nozzle size yet. Try again in a moment.", studioPrintBlock(print, printer("X1C", "sensor.nozzle_diameter" to unknown)))
         }
         assertEquals("Pandy doesn't know $name's nozzle size yet. Try again in a moment.", studioPrintBlock(print, printer("X1C", "sensor.nozzle_diameter" to "big")))
+    }
+
+    // ---------- Nozzle flow (issue #142) ----------
+
+    private val x2d = "Bambu Lab X2D 0.4 nozzle"
+    private fun x2d(left: String?, right: String?, vararg more: Pair<String, String>) =
+        printer("X2D", *(listOfNotNull(left?.let { "sensor.left_nozzle_type" to it }, right?.let { "sensor.right_nozzle_type" to it }) + more).toTypedArray())
+
+    @Test fun thePrintersNozzleFlowTypesAreReadLeftFirst() {
+        assertEquals(listOf("High Flow", "Standard"), nozzleVolumeTypes(x2d("high_flow_hardened_steel", "hardened_steel")))
+        assertEquals(listOf("Standard", "TPU High Flow"), nozzleVolumeTypes(x2d("stainless_steel", "tpu_high_flow")))
+        assertEquals(listOf("E3D High Flow", "High Flow"), nozzleVolumeTypes(x2d("e3d_high_flow_hardened_steel", "high_flow_tungsten_carbide")))
+        assertNull(nozzleVolumeTypes(x2d("high_flow_hardened_steel", null)), "one side unreported")
+        assertNull(nozzleVolumeTypes(x2d("high_flow_hardened_steel", "unknown")))
+        assertNull(nozzleVolumeTypes(x2d("HZ01", "hardened_steel")), "a code Pandy doesn't know")
+        // Like Bambu Studio: a 0.2 mm nozzle is sliced as Standard, and so is every X1E.
+        assertEquals(listOf("Standard", "High Flow"), nozzleVolumeTypes(x2d("high_flow_hardened_steel", "high_flow_hardened_steel", "sensor.left_nozzle_diameter" to "0.2")))
+        assertEquals(listOf("High Flow"), nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "high_flow_hardened_steel")))
+        assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "hardened_steel")))
+        assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "high_flow_hardened_steel", "sensor.nozzle_diameter" to "0.2")))
+        assertNull(nozzleVolumeTypes(printer("X1C", "sensor.nozzle_type" to "unknown")))
+        assertEquals(listOf("Standard"), nozzleVolumeTypes(printer("X1E", "sensor.nozzle_type" to "high_flow_hardened_steel")))
+        assertNull(nozzleVolumeTypes(printer("H2C", "sensor.left_nozzle_type" to "high_flow_hardened_steel", "sensor.right_nozzle_type" to "hardened_steel")))
+    }
+
+    @Test fun flowLabelsSayWhatDiffers() {
+        assertNull(nozzleFlowLabel(null)); assertNull(nozzleFlowLabel(listOf("Standard", "Standard")))
+        assertEquals("High Flow", nozzleFlowLabel(listOf("High Flow", "High Flow")))
+        assertEquals("High Flow", nozzleFlowLabel(listOf("High Flow")))
+        assertEquals("High Flow left, Standard right", nozzleFlowLabel(listOf("High Flow", "Standard")))
+        assertEquals("HF", nozzleFlowLabel(listOf("High Flow", "High Flow"), short = true))
+        assertEquals("HF right", nozzleFlowLabel(listOf("Standard", "High Flow"), short = true))
+        assertEquals("E3D HF left, TPU HF right", nozzleFlowLabel(listOf("E3D High Flow", "TPU High Flow"), short = true))
+    }
+
+    @Test fun aPlateIsOnlySentToNozzlesOfTheFlowItWasSlicedFor() {
+        val pla = filament(1, "PLA", "#FFFFFF")
+        val hf = StudioPrint(byteArrayOf(1), "Cube", x2d, listOf(pla), listOf("High Flow", "High Flow"))
+        val standard = plate(pla, preset = x2d)
+        val name = x2d(null, null).name
+        assertNull(studioPrintBlock(hf, x2d("high_flow_hardened_steel", "high_flow_stainless_steel")))
+        assertEquals("This plate was sliced for High Flow nozzles, and $name has High Flow left, Standard right nozzles. Slice it again in Studio.",
+            studioPrintBlock(hf, x2d("high_flow_hardened_steel", "hardened_steel")))
+        assertEquals("This plate was sliced for Standard nozzles, and $name has High Flow nozzles. Slice it again in Studio.",
+            studioPrintBlock(standard, x2d("high_flow_hardened_steel", "high_flow_hardened_steel")))
+        assertNull(studioPrintBlock(standard, x2d("hardened_steel", "hardened_steel")))
+        // Fail closed: a plate for High Flow waits for the printer to say; a Standard one is sent as before Pandy read the nozzles.
+        assertEquals("Pandy doesn't know yet which nozzles $name has. Try again in a moment.", studioPrintBlock(hf, x2d("high_flow_hardened_steel", null)))
+        assertNull(studioPrintBlock(standard, x2d(null, null)))
+        assertNull(studioPrintBlock(plate(pla), printer("X1C", "sensor.nozzle_type" to "unknown")))
+        assertNull(studioPrintBlock(plate(pla), printer()), "the demo X1C's hardened steel nozzle")
     }
 
     @Test fun aSharedProjectIsToldFromAPlainModelBeforeItOpens() {

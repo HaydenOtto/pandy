@@ -197,11 +197,22 @@ fun stageName(n: Int?): String = when (n) {
     else -> "stage_$n"
 }
 
-/** Newer firmware sends nozzle codes ("HS01", "HH01"): 2nd letter H = high flow, last two digits the material. */
+/**
+ * Newer firmware sends nozzle codes ("HS01", "HH01"): the 2nd letter is the flow (S, A, X standard; H, E high flow;
+ * U TPU high flow; B E3D high flow, as Bambu Studio's DevNozzleSystem reads them), the last two digits the material.
+ * Named as the Bambu Lab integration names them, except E3D ("e3d_high_flow_…", which it names like a standard
+ * nozzle). A flow letter Pandy doesn't know keeps the code, so it is never taken for a standard nozzle.
+ */
 fun nozzleTypeName(t: String): String {
     if (t.length != 4 || !t[0].isLetter() || !t.drop(2).all { it.isDigit() }) return t
     val material = when (t.substring(2)) { "00" -> "stainless_steel"; "01" -> "hardened_steel"; "05" -> "tungsten_carbide"; else -> "unknown" }
-    return (if (t[1] == 'H') "high_flow_" else "") + material
+    return when (t[1]) {
+        'S', 'A', 'X' -> material
+        'H', 'E' -> "high_flow_$material"
+        'U' -> "tpu_high_flow"
+        'B' -> "e3d_high_flow_$material"
+        else -> t
+    }
 }
 
 /** An HMS entry's attr and code → "HMS_0300_0100_0001_0007". */

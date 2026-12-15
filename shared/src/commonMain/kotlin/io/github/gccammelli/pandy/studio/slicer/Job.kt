@@ -24,7 +24,20 @@ data class SliceJob(
     val filamentOverrides: Map<String, Setting> = emptyMap(),
     /** The printer preset's include templates (PresetLibrary.includes): its start and end G-code. */
     val printerIncludes: Map<String, Setting> = emptyMap(),
+    /**
+     * The printer's nozzle flow type for each extruder (index 0 is the left one), as the slicer names them
+     * ([NOZZLE_VOLUME_TYPES]), or null for the slicer's default (Standard everywhere). The slicer picks each extruder's
+     * settings variant (High Flow speeds, for instance) from it and records it in the sliced file, which the printer
+     * checks against the nozzles it has.
+     */
+    val nozzleVolumeTypes: List<String>? = null,
 ) {
+    init {
+        nozzleVolumeTypes?.let { t ->
+            require(t.size in 1..MAX_EXTRUDERS && t.all { it in NOZZLE_VOLUME_TYPES }) { "Invalid nozzle volume type." }
+        }
+    }
+
     /** File name -> contents, written into an empty job directory. */
     fun files(): Map<String, ByteArray> {
         val out = linkedMapOf<String, ByteArray>("model.3mf" to model3mf)
@@ -47,11 +60,23 @@ data class SliceJob(
         return out
     }
 
+    /**
+     * [nozzleVolumeTypes] has one entry per extruder of the printer: Bambu Studio's command line reads past a shorter
+     * list on a two-extruder printer. Both engines' job preparations call it.
+     */
+    fun checkNozzles(library: PresetLibrary) {
+        val types = nozzleVolumeTypes ?: return
+        val diameters = requireNotNull(library.preset(printer)) { "Missing slicer preset: $printer" }.values["nozzle_diameter"]
+        val extruders = (diameters as? Setting.Many)?.values?.size ?: 1
+        require(types.size == extruders) { "The nozzle volume types don't match the printer's $extruders extruder(s)." }
+    }
+
     /** The CLI does not reliably resolve system inheritance for externally loaded presets. */
     fun resolvedFiles(library: PresetLibrary): Map<String, ByteArray> {
         require((processOverrides.keys + filamentOverrides.keys + printerIncludes.keys).none { it in BLOCKED_OPTIONS }) {
             "Blocked slicer option in job."
         }
+        checkNozzles(library)
         val originals = files()
         fun merge(file: String, preset: String): ByteArray {
             val values = requireNotNull(library.preset(preset)) { "Missing slicer preset: $preset" }.values
@@ -70,16 +95,24 @@ data class SliceJob(
     fun arguments(): List<String> = listOf(
         "--load-settings", "machine.json;process.json",
         "--load-filaments", filaments.indices.joinToString(";") { "filament${it + 1}.json" },
+    ) + nozzleVolumeTypes.orEmpty().let { if (it.isEmpty()) emptyList() else listOf("--nozzle-volume-type", it.joinToString(",")) } + listOf(
         "--slice", "0", "--export-3mf", OUTPUT, "model.3mf",
     )
 
     override fun equals(other: Any?) = other is SliceJob && other.model3mf.contentEquals(model3mf) && other.printer == printer &&
         other.process == process && other.filaments == filaments && other.processOverrides == processOverrides &&
-        other.filamentOverrides == filamentOverrides
+        other.filamentOverrides == filamentOverrides && other.nozzleVolumeTypes == nozzleVolumeTypes
     override fun hashCode() = model3mf.contentHashCode() * 31 + printer.hashCode()
 
     companion object {
         const val OUTPUT = "out.gcode.3mf"
+        /** Extruders a printer has at most (the H2D and X2D have two). */
+        const val MAX_EXTRUDERS = 2
+        /**
+         * The nozzle flow types both engines know (Bambu Studio 02.08.02.61's and OrcaSlicer 2.5.0's `nozzle_volume_type`).
+         * "Hybrid" is the GUI's mix of several nozzles on one extruder, and Orca's "Extra High Flow" is unknown to Bambu.
+         */
+        val NOZZLE_VOLUME_TYPES = setOf("Standard", "High Flow", "TPU High Flow", "E3D High Flow")
         private val pretty = Json { prettyPrint = true }
         private fun json(o: JsonObject) = pretty.encodeToString(JsonObject.serializer(), o).encodeToByteArray()
     }

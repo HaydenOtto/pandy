@@ -3,6 +3,8 @@ package io.github.gccammelli.pandy
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -63,11 +65,12 @@ class StudioTabTest {
     }
 
     private lateinit var st: UiState
+    private var entities: Map<String, Entity> = emptyMap()
     private val printer get() = st.printers!!.single()
 
     @Before fun demo() {
         Repo.stop()
-        val values = mutableMapOf("demo" to "true")
+        val values = settings.apply { clear(); put("demo", "true") }
         Repo.init(PlatformStorage(object : KeyValue {
             override fun getString(key: String) = values[key]
             override fun putString(key: String, value: String?) { if (value == null) values.remove(key) else values[key] = value }
@@ -89,12 +92,16 @@ class StudioTabTest {
                 val e = json.parseToJsonElement(backend.get("/api/states/$id")).jsonObject
                 Entity(id, e.s("state")!!, e["attributes"]!!.jsonObject)
             }
+            entities = states
             UiState(on = true, printers = infos.map { Printer(it, states) }, live = true)
         }
         Repo.state.value = st
         Repo.seeModelsTip()
         StudioSession.reset(); Nav.stack.clear(); Nav.tab = 1
     }
+
+    /** Repo keeps the storage of the first test that starts it: one settings map for every test. */
+    companion object { private val settings = mutableMapOf<String, String>() }
 
     @After fun stop() { Repo.stop(); StudioSession.reset(); Nav.stack.clear(); Nav.tab = 1 }
 
@@ -137,6 +144,53 @@ class StudioTabTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("X1 Carbon 0.4 nozzle").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Bambu Studio 02.08.02.61").assertExists()
         compose.onAllNodesWithText("Devices").onLast().assertExists() // the tab bar stays on Studio's first screen
+    }
+
+    /** The demo X1 Carbon, idle, with another nozzle type reported (the Bambu Lab integration's sensor state). */
+    private fun withNozzle(type: String): Printer {
+        fun state(key: String, value: String) = printer.info.ids.getValue(key).let { it to Entity(it, value, kotlinx.serialization.json.JsonObject(emptyMap())) }
+        return Printer(printer.info, entities + state("sensor.nozzle_type", type) + state("sensor.print_status", "idle"))
+    }
+
+    /** Saves what the screen shows for the pull request, when PANDY_FLOW_EVIDENCE names a folder. */
+    private fun evidence(name: String) {
+        val dir = System.getenv("PANDY_FLOW_EVIDENCE") ?: return
+        compose.mainClock.advanceTimeBy(500) // the sheet slides in
+        compose.runOnIdle {
+            // The topmost window: a sheet is a dialog of its own.
+            val view = android.view.inspector.WindowInspector.getGlobalWindowViews().last()
+            val bmp = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bmp))
+            java.io.File(dir).apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun thePrintSheetSaysWhichNozzlesThePlateIsFor() {
+        settings.remove("demo") // the real sheet: it checks the printer
+        val hf = withNozzle("high_flow_hardened_steel")
+        val pla = listOf(mapOf("id" to "1", "type" to "PLA", "color" to "#00AE42"))
+        Nav.tab = STUDIO_TAB
+        val forHighFlow = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla, listOf("High Flow"))
+        var print by androidx.compose.runtime.mutableStateOf(forHighFlow)
+        show { StudioPrintSheet(print, hf) {} }
+        compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle · High Flow").assertExists()
+        compose.onNodeWithText("This plate was sliced", substring = true).assertDoesNotExist()
+        evidence("print-sheet-high-flow")
+        // A plate sliced for Standard nozzles (before Pandy knew about them) is not sent to a High Flow one: the printer would refuse it.
+        print = StudioPrint(byteArrayOf(1), "Cube.gcode.3mf", "Bambu Lab X1 Carbon 0.4 nozzle", pla)
+        evidence("print-sheet-standard-plate-on-high-flow")
+        compose.onNodeWithText("${hf.name} · X1 Carbon 0.4 nozzle").assertExists()
+        compose.onNodeWithText("This plate was sliced for Standard nozzles, and ${hf.name} has High Flow nozzles. Slice it again in Studio.").assertExists()
+        evidence("print-sheet-standard-plate-on-high-flow")
+    }
+
+    @Test fun studioShowsTheConnectedPrintersHighFlowNozzle() {
+        pluginInstalled = true
+        val hf = withNozzle("high_flow_hardened_steel")
+        Nav.tab = STUDIO_TAB
+        show { Tabs(st.copy(printers = listOf(hf)), hf) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("X1 Carbon 0.4 nozzle · HF").fetchSemanticsNodes().isNotEmpty() }
+        evidence("studio-home-high-flow")
     }
 
     @Test fun printingAStudioPlateAsksBeforeItStarts() {

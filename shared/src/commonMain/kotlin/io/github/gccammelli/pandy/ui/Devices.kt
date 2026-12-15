@@ -457,6 +457,9 @@ fun tempColor(now: Double?, target: Double?): Color {
 fun nozzleType(t: String?) = when (t) {
     "hardened_steel" -> "Hardened steel"; "stainless_steel" -> "Stainless steel"; "brass" -> "Brass"; "tungsten_carbide" -> "Tungsten carbide"
     "high_flow_hardened_steel" -> "High flow hardened steel"; "high_flow_stainless_steel" -> "High flow stainless steel"
+    "high_flow_tungsten_carbide" -> "High flow tungsten carbide"; "tpu_high_flow" -> "TPU high flow"
+    "e3d_high_flow_hardened_steel" -> "E3D high flow hardened steel"; "e3d_high_flow_stainless_steel" -> "E3D high flow stainless steel"
+    "e3d_high_flow_tungsten_carbide" -> "E3D high flow tungsten carbide"
     null -> ""; else -> t.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
