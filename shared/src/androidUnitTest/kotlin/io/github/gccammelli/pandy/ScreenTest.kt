@@ -1545,8 +1545,7 @@ class ScreenTest {
         compose.onNodeWithContentDescription("Loaded spool #FFFFFF").assertDoesNotExist()
         compose.onNodeWithText("A2").assertExists()
         compose.onNodeWithContentDescription("Model filament #F0F0F0").assertExists() // the model's own colour stays on the band
-        compose.onNodeWithText("Use my filament presets").performScrollTo().assertExists()
-        compose.onAllNodes(isToggleable()).onFirst().assertIsOn() // the pick is kept as a preset
+        assertEquals(5, Repo.filamentPreset(st.printers.orEmpty().first().serial)[filamentKey("PLA", "#F0F0F0")]) // the pick (AMS 1 slot 2, tray 5 in the demo printer) is kept as a preset
     }
 
     @Test fun aFilamentWithNoMatchingSpoolShowsAnEmptyDotNotTheModelColour() {
