@@ -33,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 /** The Studio tab in Pandy's bottom bar: where it shows, getting the slicer, and the print sheet. */
@@ -49,6 +51,8 @@ class StudioTabTest {
     private var pluginVersion: String? = null
     private var latestPlugin: Result<PluginDownload> = Result.failure(ApiException("offline"))
     private var releaseReads = 0
+    /** The releases updates were handed: the one Pandy checked, not another read. */
+    private val updated = mutableListOf<PluginDownload>()
     /** Holds the release read or the download open until the test lets it go. */
     private var releaseGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var downloadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -69,6 +73,7 @@ class StudioTabTest {
         override val studio get() = host
         override fun phoneSlicerAvailable() = pluginInstalled
         override suspend fun installSlicerPlugin(progress: (Float) -> Unit) { installs++; progress(.5f); downloadGate?.await(); installError?.let { throw it } }
+        override suspend fun updateSlicerPlugin(release: PluginDownload, progress: (Float) -> Unit) { updated += release; installSlicerPlugin(progress) }
         override fun slicerPluginVersion() = pluginVersion
         override suspend fun latestSlicerPlugin(): PluginDownload { releaseReads++; releaseGate?.await(); return latestPlugin.getOrThrow() }
     }
@@ -183,11 +188,12 @@ class StudioTabTest {
         evidence("studio-home-update")
         compose.onNodeWithText("Update slicer").performClick()
         compose.waitUntil(5000) { installs == 1 }
+        assertEquals(listOf(v015), updated, "the release that was checked is the one installed")
         compose.waitUntil(5000) { compose.onAllNodesWithText("Confirm the update when Android asks, then slice again.").fetchSemanticsNodes().isNotEmpty() }
         pluginVersion = "0.1.5" // Android installed it: the offer goes
         compose.mainClock.advanceTimeBy(1500)
         compose.waitUntil(5000) { compose.onAllNodesWithText("Update the slicer").fetchSemanticsNodes().isEmpty() }
-        assertEquals(2, releaseReads, "once when Studio opens, once more when Update slicer is tapped")
+        assertEquals(2, releaseReads, "once when Studio opens, once more when Update slicer is tapped, none for the download")
     }
 
     private fun noOffer(latest: Result<PluginDownload>) {
@@ -234,6 +240,7 @@ class StudioTabTest {
         }
         assertNull(bare.slicerPluginVersion())
         assertEquals("The slicer plugin is not available on this device.", kotlin.runCatching { bare.latestSlicerPlugin() }.exceptionOrNull()?.message)
+        assertEquals("The slicer plugin is not available on this device.", kotlin.runCatching { bare.updateSlicerPlugin(v015) {} }.exceptionOrNull()?.message)
         pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
         io.github.gccammelli.pandy.studio.ui.checkPluginUpdate(platform)
         io.github.gccammelli.pandy.studio.ui.checkPluginUpdate(platform)
@@ -243,11 +250,48 @@ class StudioTabTest {
         assertEquals(1, releaseReads, "no plugin installed: nothing to update"); assertNull(StudioSession.pluginUpdate)
     }
 
+    @Test fun anUpdateHandedToAndroidIsReconciledWithoutReadingTheReleaseAgain() {
+        StudioSession.pluginUpdate = v015; StudioSession.pluginInstalling = "v0.1.5"
+        pluginVersion = null
+        assertFalse(io.github.gccammelli.pandy.studio.ui.reconcilePluginUpdate(platform), "can't tell: not done")
+        pluginVersion = "0.1.4"
+        assertFalse(io.github.gccammelli.pandy.studio.ui.reconcilePluginUpdate(platform), "not installed yet")
+        assertEquals(v015, StudioSession.pluginUpdate)
+        pluginVersion = "0.1.5"
+        assertTrue(io.github.gccammelli.pandy.studio.ui.reconcilePluginUpdate(platform))
+        assertNull(StudioSession.pluginUpdate); assertNull(StudioSession.pluginInstalling)
+        assertFalse(io.github.gccammelli.pandy.studio.ui.reconcilePluginUpdate(platform), "nothing waiting")
+        assertEquals(0, releaseReads)
+    }
+
+    @Test fun anUpdateInstalledWhileStudioWasAwayClearsItsOfferAndTheFailureItWasFor() {
+        pluginInstalled = true; pluginVersion = "0.1.5"; latestPlugin = Result.success(v015)
+        StudioSession.pluginUpdate = v015; StudioSession.pluginInstalling = "v0.1.5"
+        val s = StudioSession.start(host!!, "Bambu Lab X1 Carbon 0.4 nozzle")
+        s.state = io.github.gccammelli.pandy.studio.studio.SliceState.Failed("too old", pluginUpdate = true)
+        Nav.tab = STUDIO_TAB
+        show { Tabs(st, printer) }
+        compose.waitUntil(5000) { s.state == io.github.gccammelli.pandy.studio.studio.SliceState.Idle }
+        assertNull(StudioSession.pluginUpdate); assertNull(StudioSession.pluginInstalling)
+    }
+
+    @Test fun anUpdateFromTheFailedSliceClearsTheFailureOnceInstalled() {
+        pluginVersion = "0.1.4"; latestPlugin = Result.success(v015)
+        var installed = 0
+        show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("too old", onClose = {}) { installed++ } }
+        compose.onNodeWithText("Update slicer").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Update again").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, installed, "Android hasn't installed it yet (or the user cancelled): the offer stays")
+        pluginVersion = "0.1.5"
+        compose.mainClock.advanceTimeBy(1500)
+        compose.waitUntil(5000) { installed == 1 }
+    }
+
     @Test fun aSliceThePluginIsTooOldForOffersTheUpdateRightThere() {
         pluginVersion = "0.1.4"; StudioSession.pluginUpdate = v015
         var closed = 0
         show { io.github.gccammelli.pandy.studio.ui.UpdateSlicer("Your printer has High Flow nozzles, and this version of the Pandy slicer " +
-            "plugin only slices for Standard ones. Update the Pandy slicer plugin and slice again.") { closed++ } }
+            "plugin only slices for Standard ones. Update the Pandy slicer plugin and slice again.", onClose = { closed++ }) }
         compose.onNodeWithText("You have 0.1.4; 0.1.5 is available.").assertExists()
         evidence("plate-too-old-update")
         // Nothing newer published yet: the same plugin isn't downloaded again.

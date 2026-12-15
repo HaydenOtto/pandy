@@ -89,23 +89,36 @@ fun pluginVersions(installed: String?, latest: String?): String = listOfNotNull(
 ).joinToString("; ").ifEmpty { "Pandy installs the newest slicer published on GitHub" } + "."
 
 /**
+ * An update handed to Android's installer ([StudioSession.pluginInstalling]) that is now installed: the offer goes,
+ * without reading the release again. True when it did.
+ */
+fun reconcilePluginUpdate(ui: io.github.gccammelli.pandy.PlatformUi): Boolean {
+    val target = StudioSession.pluginInstalling ?: return false
+    val have = ui.slicerPluginVersion() ?: return false // not installed, or it can't say: not done yet
+    if (pluginUpdateAvailable(have, target)) return false
+    StudioSession.pluginInstalling = null; StudioSession.pluginUpdate = null
+    return true
+}
+
+/**
  * Updates the installed slicer plugin through the same checked download as the first install (the release's SHA-256,
  * Pandy's signature). [why]: what the update fixes, when a slice needed it.
  */
 @Composable
-fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null) {
+fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null, onInstalled: () -> Unit = {}) {
     val ui = LocalPlatform.current
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf<Float?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var handed by remember { mutableStateOf(false) }
     val next = StudioSession.pluginUpdate
-    var target by remember { mutableStateOf("") }
+    // Kept for the session, so leaving Studio while Android installs it doesn't lose it.
+    val target = StudioSession.pluginInstalling
+    val handed = target != null
     // Android replaces the plugin in place: once its version reaches the one handed over, the offer goes.
-    if (handed) LaunchedEffect(target) {
-        while (pluginUpdateAvailable(ui.slicerPluginVersion(), target)) kotlinx.coroutines.delay(1000)
-        StudioSession.pluginUpdate = null
+    if (target != null) LaunchedEffect(target) {
+        while (!reconcilePluginUpdate(ui)) kotlinx.coroutines.delay(1000)
+        onInstalled()
     }
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -130,7 +143,11 @@ fun UpdateSlicer(why: String? = null, onClose: (() -> Unit)? = null) {
                     val have = ui.slicerPluginVersion()
                     val latest = ui.latestSlicerPlugin()
                     if (have != null && !pluginUpdateAvailable(have, latest.version)) error = NO_NEWER_SLICER
-                    else { StudioSession.pluginUpdate = latest; target = latest.version; ui.installSlicerPlugin { progress = it }; handed = true }
+                    else {
+                        StudioSession.pluginUpdate = latest
+                        ui.updateSlicerPlugin(latest) { progress = it } // the release just checked, not a new read
+                        StudioSession.pluginInstalling = latest.version
+                    }
                 }
                 catch (e: CancellationException) { throw e }
                 catch (e: Throwable) { error = failureText(e) }

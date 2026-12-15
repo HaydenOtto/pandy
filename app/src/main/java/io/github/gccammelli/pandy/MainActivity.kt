@@ -42,12 +42,14 @@ open class MainActivity : ComponentActivity(), PlatformUi {
         }
     }
     override val studio by lazy { StudioHost(this, studioPlugin) }
-    override suspend fun installSlicerPlugin(progress: (Float) -> Unit) = SlicerInstaller(applicationContext, studioPlugin.pkg).install(progress)
+    override suspend fun installSlicerPlugin(progress: (Float) -> Unit) = SlicerInstaller(applicationContext, studioPlugin.pkg).install(progress = progress)
     override fun slicerPluginVersion() = SlicerInstaller(applicationContext, studioPlugin.pkg).installedVersion()
+    override suspend fun updateSlicerPlugin(release: io.github.gccammelli.pandy.studio.ui.PluginDownload, progress: (Float) -> Unit) =
+        SlicerInstaller(applicationContext, studioPlugin.pkg).install(release, progress)
     override suspend fun latestSlicerPlugin() = SlicerInstaller(applicationContext, studioPlugin.pkg).latest()
     override fun onResume() {
         super.onResume()
-        if (studioPlugin.available()) SlicerInstaller(applicationContext, studioPlugin.pkg).clear()
+        SlicerInstaller(applicationContext, studioPlugin.pkg).clear() // only once Android has installed it
     }
     private var pendingModels: ((List<Uri>) -> Unit)? = null
     private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

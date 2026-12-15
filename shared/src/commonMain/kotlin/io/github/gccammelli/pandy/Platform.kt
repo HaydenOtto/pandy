@@ -54,6 +54,12 @@ interface PlatformUi {
      * developer, and hands it to the system installer. [progress]: 0–1 of the download.
      */
     suspend fun installSlicerPlugin(progress: (Float) -> Unit): Unit = throw ApiException("The slicer plugin is not available on this device.")
+    /**
+     * Installs [release] (one [latestSlicerPlugin] returned and Pandy found newer) with the same checks as
+     * [installSlicerPlugin], without reading the release again: what was checked is what is installed.
+     */
+    suspend fun updateSlicerPlugin(release: io.github.gccammelli.pandy.studio.ui.PluginDownload, progress: (Float) -> Unit): Unit =
+        throw ApiException("The slicer plugin is not available on this device.")
     /** The installed slicer plugin's version ("0.1.4"), or null when it isn't installed or the platform can't say. */
     fun slicerPluginVersion(): String? = null
     /** The latest published slicer plugin (the release [installSlicerPlugin] installs). Throws when it can't be read. */
