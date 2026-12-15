@@ -126,6 +126,11 @@ class StudioNozzleFlowTest {
         assertEquals(SliceState.Idle, state)
         assertEquals(listOf("Standard", "High Flow"), nozzleVolumeTypes(), "the new Standard, and the High Flow the other said before")
         assertEquals(listOf("--nozzle-volume-type", "Standard,High Flow"), job()!!.arguments().let { it.subList(4, 6) })
+        // A Standard reading counts even while the sizes are quiet (the app then passes Standard, not null).
+        setConnectedNozzles(x2d, listOf("High Flow", "High Flow"), "A")
+        assertIs<SliceState.Done>(sliced())
+        setConnectedNozzles(x2d, listOf("Standard", null), "A")
+        assertEquals(SliceState.Idle, state)
         // A 0.2 mm nozzle whose size goes quiet: unknown flow, so the Standard slice stays.
         setConnectedNozzles(x2d, listOf("Standard", "Standard"), "A")
         assertIs<SliceState.Done>(sliced())

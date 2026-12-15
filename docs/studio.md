@@ -55,8 +55,9 @@ slicer** again.
   slicer uses that nozzle's settings, as Bambu Studio does after syncing the printer. The printer refuses a file sliced
   for other nozzles, so the print sheet does too, and asks to slice again. This needs a slicer plugin newer
   than 0.1.4; an older one says so instead of slicing for Standard nozzles. In Home Assistant mode an E3D High Flow nozzle
-  looks like a standard one (the integration names them alike), so for it use Pandy's direct LAN connection, and
-  check that it is the one in use: when the direct connection fails Pandy falls back to Home Assistant. The H2C's
+  looks like a standard one (the integration names them alike), so for it connect Pandy to the printer directly
+  over LAN without a Home Assistant connection (Pandy falls back to Home Assistant when the direct connection fails),
+  which leaves out the Home Assistant features. The H2C's
   nozzle rack isn't handled yet: Studio slices it for Standard nozzles and the print sheet doesn't check them.
 * **Print** opens Pandy's print sheet: the printer, which loaded spool each filament uses, and the usual options.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
