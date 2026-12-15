@@ -476,6 +476,8 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
         val n = if (a.isSingleSlot()) 1 else 4
         a to (1..n).map { slot -> a.trays[slot]?.let { states[it] }?.let { spoolFrom(it, slot) } }
     }
+    /** The external spools whose state has arrived. Each keeps its holder's place among the configured ones in [Spool.slot]
+     *  (see [externalTray]), so the list index is not a tray: with Ext 1's state missing, Ext 2 is first here. */
     val external: List<Spool> get() = info.external.mapIndexedNotNull { i, id -> states[id]?.let { spoolFrom(it, i) } }
     fun amsNum(a: AmsInfo, key: String) = a.ids[key]?.let { states[it] }?.num
     /** An AMS unit's temperature in Celsius, whatever unit Home Assistant displays it in. */
@@ -783,8 +785,8 @@ fun Printer.activeSpool(): Pair<String, Spool>? {
             if (s != null && s.active) return a.slotLabel(i) to s
         }
     }
-    external.forEachIndexed { i, s ->
-        if (s.active) return externalBadge(i) to s
+    external.forEach { s ->
+        if (s.active) return externalBadge(s.slot) to s
     }
     return null
 }
@@ -819,11 +821,28 @@ fun Printer.amsSlotArt(): List<AmsSlotArt> = ams.firstOrNull()?.second.orEmpty()
 /** The currently loaded absolute tray IDs (plus 254 and 255 for external spools). */
 fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->
     spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) } }
-}.toSet() + external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) else null }
+}.toSet() + external.mapNotNull { s -> if (s.known) s.externalTray else null }
 
-fun Printer.externalBadge(index: Int): String = if (external.size > 1) "Ext ${index + 1}" else "Ext"
+/** An external spool's tray id from its holder ([Spool.slot]): 254 for the first holder, 255 for the second. */
+val Spool.externalTray: Int get() = if (slot == 0) 254 else 255
+
+/** The external spool on tray 254 or 255, if its state has arrived. */
+fun Printer.externalSpool(tray: Int): Spool? = external.firstOrNull { it.externalTray == tray }
+
+/** The tray a filament prints from when nothing matches it: on a printer with no AMS and one external spool reporting, that
+ *  spool's holder, whose filament is often simply not set (254 when the only holder, or no holder at all, has not reported);
+ *  otherwise none (-1), so two holders are never guessed between. */
+fun Printer.unmatchedFallbackTray(): Int = when {
+    ams.isNotEmpty() -> -1
+    external.isEmpty() -> if (info.external.size <= 1) 254 else -1
+    external.size == 1 -> external.single().externalTray
+    else -> -1
+}
+
+/** [index] is the holder ([Spool.slot]), not a position in [Printer.external], which skips holders that do not report. */
+fun Printer.externalBadge(index: Int): String = if (info.external.size > 1) "Ext ${index + 1}" else "Ext"
 fun Printer.externalTitle(index: Int): String =
-    if (external.size > 1) "External Spool ${index + 1} (${if (index == 0) "Left / Main" else "Right / Aux"})" else "External Spool"
+    if (info.external.size > 1) "External Spool ${index + 1} (${if (index == 0) "Left / Main" else "Right / Aux"})" else "External Spool"
 
 /**
  * Whether an AMS is known to feed the nozzle on [side] ("left" or "right"). Only an explicit left/right (or a track
@@ -851,21 +870,21 @@ fun Printer.externalSpoolHasAms(index: Int): Boolean {
  * Matches Bambu Handy visual behaviour: an external spool slot is hidden when an AMS feeds that inlet/nozzle,
  * unless the external spool is actively in use (active feeding) or has a configured/known filament.
  */
-fun Printer.shouldShowExternalSpool(index: Int): Boolean {
-    val s = external.getOrNull(index) ?: return false
+fun Printer.shouldShowExternalSpool(index: Int): Boolean { // index: the holder, [Spool.slot]
+    val s = external.firstOrNull { it.slot == index } ?: return false
     if (s.active || s.known) return true
     if (externalSpoolHasAms(index)) return false
     return true
 }
 
-/** The external spools that should be visually rendered according to Handy's display rules. */
+/** The external spools that should be visually rendered according to Handy's display rules, each with its holder index. */
 fun Printer.visibleExternalSpools(): List<Pair<Int, Spool>> =
-    external.mapIndexedNotNull { i, s -> if (shouldShowExternalSpool(i)) i to s else null }
+    external.mapNotNull { s -> if (shouldShowExternalSpool(s.slot)) s.slot to s else null }
 
 /** The loaded spools with their absolute tray IDs (254 and 255 for external spools), in AMS order. */
 fun Printer.loadedSpools(): List<Pair<Int, Spool>> =
     ams.flatMap { (a, spools) -> spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) to it } } } +
-        external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) to s else null }
+        external.mapNotNull { s -> if (s.known) s.externalTray to s else null }
 
 /** A colour as "#RRGGBB". */
 fun colorHex(c: Long) = "#" + (c and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()
@@ -873,7 +892,7 @@ fun colorHex(c: Long) = "#" + (c and 0xFFFFFF).toString(16).padStart(6, '0').upp
 /** For each filament of a print, the loaded tray that matches best: same type and nearest colour; null if none fits. */
 fun autoMapping(p: Printer, filaments: List<Map<String, String>>): List<Int>? {
     val trays = p.ams.flatMap { (a, spools) -> spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) to it } } } +
-        p.external.mapIndexedNotNull { i, s -> if (s.known) (if (i == 0) 254 else 255) to s else null }
+        p.external.mapNotNull { s -> if (s.known) s.externalTray to s else null }
     if (trays.isEmpty() || filaments.isEmpty()) return null
     val mapped = filaments.map { f ->
         val want = hexColor(f["color"])

@@ -103,6 +103,7 @@ class PrintersFromTest {
         assertTrue(printer("on", hybrid = "on").controlBlocked)                  // hybrid mode blocks control
         assertFalse(printer("on", hybrid = "off").controlBlocked)
         assertEquals(1, printer("on").external.size) // a spool id without a state is skipped
+        assertEquals(254, printer("on").external.single().externalTray)
     }
 
     @Test fun dualNozzleEntitiesAreMappedCorrectly() {

@@ -26,6 +26,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.gccammelli.pandy.ApiException
+import io.github.gccammelli.pandy.PrinterStorage
+import io.github.gccammelli.pandy.unmatchedFallbackTray
 import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.LanConfig
 import io.github.gccammelli.pandy.STANDARD_FLOW
@@ -95,8 +97,22 @@ fun studioTrays(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool> = 
         val sameType = loaded.filter { it.second.type.equals(f["type"], ignoreCase = true) }
         picked[i]?.takeIf { c -> loaded.any { it.first == c.tray && it.second.type == c.type && it.second.color == c.color } }?.tray
             ?: (sameType.filter { it.first < 254 }.ifEmpty { sameType }).minByOrNull { colorDistance(it.second.color, io.github.gccammelli.pandy.hexColor(f["color"])) }?.first
-            ?: if (p.ams.isEmpty() && print.filaments.size == 1) 254 else -1
+            ?: if (print.filaments.size == 1) p.unmatchedFallbackTray() else -1
     }
+}
+
+/** Whether every spool chosen in [picked] is still loaded, unchanged, and still the tray each filament prints from: a send
+ *  never goes ahead on a pick that only looks right because a match or the no-AMS fallback lands on the same tray. */
+fun studioPicksHold(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool>): Boolean {
+    val loaded = p.loadedSpools()
+    val trays = studioTrays(print, p, picked)
+    val held = loaded.map { (tray, s) -> PickedSpool(tray, s.type, s.color) }
+    return picked.all { (i, c) -> trays.getOrNull(i) == c.tray && c in held }
+}
+
+/** Throws the "filament has changed" error a send stops with unless [studioPicksHold]. */
+fun requireStudioPicks(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool>) {
+    if (!studioPicksHold(print, p, picked)) throw ApiException("The loaded filament has changed. Review the print and try again.")
 }
 
 /** The printer's tray for each of the file's filament slots (-1 for slots the plate doesn't use), or null if a spool is missing. */
@@ -117,18 +133,17 @@ fun trayLabel(tray: Int): String = when {
 
 /** Uploads the sliced plate and starts it, rechecking the printer and its filaments right before each step. */
 suspend fun sendStudioPrint(print: StudioPrint, serial: String, lan: LanConfig, timelapse: Boolean, leveling: Boolean, flow: Boolean,
-                            picked: Map<Int, PickedSpool> = emptyMap()) {
+                            picked: Map<Int, PickedSpool> = emptyMap(), storage: (LanConfig) -> PrinterStorage = ::printerStorage) {
     fun ready(): Pair<Printer, List<Int>> {
         val live = Repo.state.value.printers?.firstOrNull { it.serial == serial } ?: throw ApiException("The printer is no longer connected.")
         studioPrintBlock(print, live)?.let { throw ApiException(it) }
         // A chosen spool that is gone or replaced is never swapped for a matched one without the user seeing it.
-        val trays = studioTrays(print, live, picked)
-        if (picked.any { (i, c) -> trays.getOrNull(i) != c.tray }) throw ApiException("The loaded filament has changed. Review the print and try again.")
+        requireStudioPicks(print, live, picked)
         return live to (studioMapping(print, live, picked) ?: throw ApiException("Load a matching filament before printing."))
     }
     val (_, planned) = ready()
     val filename = "pandy-${kotlin.random.Random.nextLong().toULong()}.gcode.3mf"
-    val remotePath = withContext(Dispatchers.Default) { printerStorage(lan).uploadPrint(lan.serial, filename, print.file) }
+    val remotePath = withContext(Dispatchers.Default) { storage(lan).uploadPrint(lan.serial, filename, print.file) }
     val (live, mapping) = ready()
     if (mapping != planned) throw ApiException("The loaded filament has changed. Review the print and try again.")
     withContext(Dispatchers.Default) { Repo.ha!!.startPrint(live, remotePath, 1, mapping, timelapse, leveling, flow) }

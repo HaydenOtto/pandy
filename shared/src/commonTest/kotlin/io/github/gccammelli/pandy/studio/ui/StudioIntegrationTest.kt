@@ -3,6 +3,8 @@
 package io.github.gccammelli.pandy.studio.ui
 
 import io.github.gccammelli.pandy.ApiException
+import io.github.gccammelli.pandy.LanConfig
+import io.github.gccammelli.pandy.Repo
 import io.github.gccammelli.pandy.CONTROL_BLOCKED
 import io.github.gccammelli.pandy.Entity
 import io.github.gccammelli.pandy.FakeHomeAssistant
@@ -29,6 +31,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -318,7 +321,78 @@ class StudioIntegrationTest {
 
     // ---------- Print ----------
 
-    private fun printer(model: String = "X1C", vararg change: Pair<String, String>): Printer = runBlocking {
+    /** The ready demo printer with its AMS removed; each holder is an entity id with its state json, or null for one whose state has not arrived. */
+    private fun externalOnly(vararg holders: Pair<String, String?>): Printer = printer(external = holders.toList())
+
+    @Test fun anUnmatchedOneFilamentPlateFallsBackOnlyToAHolderThatCanBeTheOne() {
+        val print = plate(filament(1, "PETG", "#000000"))
+        val set = """{"type":"PLA","color":"#FF8000"}"""
+        // One holder (an A1 whose spool may simply not be set): it prints from it, as before.
+        assertEquals(listOf(254), studioTrays(print, externalOnly("sensor.ext1" to set)))
+        // Two holders, only Ext 2 reporting: Ext 2 (255), never the silent Ext 1's 254.
+        assertEquals(listOf(255), studioTrays(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to set)))
+        assertEquals(listOf(255), studioMapping(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to set)))
+        // Two holders, both reporting, or neither: no guess.
+        assertEquals(listOf(-1), studioTrays(print, externalOnly("sensor.ext1" to set, "sensor.ext2" to set)))
+        assertEquals(listOf(-1), studioTrays(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to null)))
+        assertNull(studioMapping(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to null)))
+    }
+
+    @Test fun aPickThatIsNoLongerLoadedStopsTheSendEvenWhenTheFallbackLandsOnItsTray() {
+        val print = plate(filament(1, "PETG", "#000000"))
+        val orange = """{"type":"PLA","color":"#FF8000"}"""
+        val pick = PickedSpool(255, "PLA", 0xFFFF8000)
+        assertTrue(studioPicksHold(print, externalOnly("sensor.ext1" to orange, "sensor.ext2" to orange), mapOf(0 to pick)))
+        // Ext 1 goes silent and Ext 2 is emptied: the fallback is 255 again, but the picked orange PLA is gone.
+        val now = externalOnly("sensor.ext1" to null, "sensor.ext2" to """{"type":"","empty":"true"}""")
+        assertEquals(listOf(255), studioTrays(print, now, mapOf(0 to pick)))
+        assertFalse(studioPicksHold(print, now, mapOf(0 to pick)))
+        assertTrue(studioPicksHold(print, now, emptyMap()))
+        requireStudioPicks(print, now, emptyMap()) // no pick: nothing to stop
+        assertFailsWith<ApiException> { requireStudioPicks(print, now, mapOf(0 to pick)) }
+    }
+
+    @Test fun sendingRefusesAStalePickBeforeUploading() = runBlocking {
+        val print = plate(filament(1, "PETG", "#000000"))
+        val now = externalOnly("sensor.ext1" to null, "sensor.ext2" to """{"type":"","empty":"true"}""")
+        val before = Repo.state.value
+        Repo.state.value = before.copy(printers = listOf(now))
+        try {
+            val e = assertFailsWith<ApiException> {
+                sendStudioPrint(print, now.serial, LanConfig("172.20.0.5", now.serial, "code", "X1C"), false, false, false, mapOf(0 to PickedSpool(255, "PLA", 0xFFFF8000)))
+            }
+            assertEquals("The loaded filament has changed. Review the print and try again.", e.message)
+        } finally { Repo.state.value = before }
+    }
+
+    @Test fun aPickThatHoldsIsUploadedAndRecheckedBeforeTheStart() = runBlocking {
+        // Both holders loaded with orange PLA, Ext 2 picked for a PETG plate: the checks pass and the plate is uploaded.
+        // While it uploads Ext 2 is emptied, so the recheck after the upload refuses the start.
+        val orange = """{"type":"PLA","color":"#FF8000"}"""
+        val now = externalOnly("sensor.ext1" to orange, "sensor.ext2" to orange)
+        val emptied = externalOnly("sensor.ext1" to orange, "sensor.ext2" to """{"type":"","empty":"true"}""")
+        val print = plate(filament(1, "PETG", "#000000"))
+        val pick = mapOf(0 to PickedSpool(255, "PLA", 0xFFFF8000))
+        assertEquals(listOf(255), studioMapping(print, now, pick))
+        val before = Repo.state.value
+        val uploads = mutableListOf<String>()
+        val storage = object : io.github.gccammelli.pandy.PrinterStorage {
+            override suspend fun list(dir: String) = emptyList<io.github.gccammelli.pandy.FileEntry>()
+            override suspend fun read(path: String, offset: Long, length: Int) = ByteArray(0)
+            override suspend fun write(path: String, data: ByteArray, progress: (Float) -> Unit) {
+                uploads += path
+                Repo.state.value = before.copy(printers = listOf(emptied))
+            }
+        }
+        Repo.state.value = before.copy(printers = listOf(now))
+        try {
+            val e = assertFailsWith<ApiException> { sendStudioPrint(print, now.serial, LanConfig("172.20.0.5", now.serial, "code", "X1C"), false, false, false, pick) { storage } }
+            assertEquals(1, uploads.size)
+            assertEquals("The loaded filament has changed. Review the print and try again.", e.message)
+        } finally { Repo.state.value = before }
+    }
+
+    private fun printer(model: String = "X1C", vararg change: Pair<String, String>, external: List<Pair<String, String?>>? = null): Printer = runBlocking {
         val backend = FakeHomeAssistant(model)
         val changes = mapOf("sensor.print_status" to "idle") + change
         // The demo printer doesn't report every sensor a real one can: those get an entity of their own.
@@ -329,7 +403,9 @@ class StudioIntegrationTest {
             val e = json.parseToJsonElement(backend.get("/api/states/$id")).jsonObject
             Entity(id, (e["state"] as kotlinx.serialization.json.JsonPrimitive).content, e["attributes"] as JsonObject)
         } + changes.map { (key, state) -> info.ids.getValue(key).let { it to Entity(it, state, JsonObject(emptyMap())) } }
-        Printer(info, states)
+        if (external == null) Printer(info, states)
+        else Printer(info.copy(ams = emptyList(), external = external.map { it.first }),
+            states + external.mapNotNull { (id, attrs) -> attrs?.let { id to Entity(id, "PLA", json.parseToJsonElement(it).jsonObject) } })
     }
 
     private fun plate(vararg filaments: Map<String, String>, preset: String = "Bambu Lab X1 Carbon 0.4 nozzle") = StudioPrint(byteArrayOf(1), "Cube", preset, filaments.toList())
@@ -472,6 +548,12 @@ class StudioIntegrationTest {
         assertEquals(auto, studioTrays(print, p, mapOf(1 to pick.copy(tray = unloaded))))
         assertEquals(auto, studioTrays(print, p, mapOf(1 to pick.copy(color = held.color xor 0xFFFFFF))))
         assertEquals(auto, studioTrays(print, p, mapOf(1 to pick.copy(type = held.type + "-CF"))))
+        // ...and such a pick stops a send, which a still-loaded one does not.
+        assertTrue(studioPicksHold(print, p, mapOf(1 to pick)))
+        assertFalse(studioPicksHold(print, p, mapOf(1 to pick.copy(tray = unloaded))))
+        assertFalse(studioPicksHold(print, p, mapOf(1 to pick.copy(color = held.color xor 0xFFFFFF))))
+        assertFalse(studioPicksHold(print, p, mapOf(1 to pick.copy(type = held.type + "-CF"))))
+        assertFalse(studioPicksHold(print, p, mapOf(5 to pick))) // a pick for a filament the plate doesn't have
     }
 
     @Test fun anAmsSpoolIsMatchedBeforeTheExternalOne() {

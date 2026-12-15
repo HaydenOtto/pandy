@@ -85,6 +85,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.github.gccammelli.pandy.uploadPrint
 import io.github.gccammelli.pandy.isSingleSlot
+import io.github.gccammelli.pandy.unmatchedFallbackTray
+import io.github.gccammelli.pandy.externalSpool
+import io.github.gccammelli.pandy.externalTray
 import io.github.gccammelli.pandy.readPreviewMeshes
 import io.github.gccammelli.pandy.readProject
 import io.github.gccammelli.pandy.shortModel
@@ -359,7 +362,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
                     val valid = livePrinter.loadedTrayIds()
                     // A plain model prints in the spool the user picked; a project's filaments are matched to the loaded ones.
                     val chosen = if (plainSpool != null) listOf(plainSpool.first.takeIf { !phone || it in valid || livePrinter.ams.isEmpty() } ?: -1) else sliced.filaments.mapIndexed { i, filament ->
-                        (if (selectedPresets) manualMapping[filamentKey(filament["type"].orEmpty(), filament["color"].orEmpty())]?.takeIf { slot -> slot in valid } else null) ?: auto?.getOrNull(i) ?: if (livePrinter.ams.isEmpty()) 254 else -1
+                        (if (selectedPresets) manualMapping[filamentKey(filament["type"].orEmpty(), filament["color"].orEmpty())]?.takeIf { slot -> slot in valid } else null) ?: auto?.getOrNull(i) ?: livePrinter.unmatchedFallbackTray()
                     }
                     if (chosen.any { it < 0 }) throw ApiException("Load a matching filament before printing")
                     if (chosen.isEmpty()) null else List(ids.maxOrNull() ?: 0) { slot ->
@@ -393,7 +396,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
     val auto = autoMapping(p, pr.filaments.mapIndexed { i, (type, colour) -> mapOf("id" to "${i + 1}", "type" to type, "color" to colour) })
     val validSlots = p.loadedTrayIds()
     val manualReady = presets && pr.filaments.isNotEmpty() && pr.filaments.all { (type, colour) -> manualMapping[filamentKey(type, colour)] in validSlots }
-    val mappingReady = pr.filaments.isEmpty() || auto != null || p.ams.isEmpty() || manualReady
+    val mappingReady = pr.filaments.isEmpty() || auto != null || p.unmatchedFallbackTray() >= 0 || manualReady
     val setupNote = when {
         !p.online -> "${p.name} is offline."
         p.controlBlocked -> io.github.gccammelli.pandy.CONTROL_BLOCKED
@@ -562,7 +565,7 @@ private fun PrepareView(
                 }
             } else Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 project.filaments.forEachIndexed { i, (type, colour) ->
-                val slot = (if (presets) manualMapping[filamentKey(type, colour)]?.takeIf { it in p.loadedTrayIds() } else null) ?: auto?.getOrNull(i) ?: if (p.ams.isEmpty()) 254 else -1
+                val slot = (if (presets) manualMapping[filamentKey(type, colour)]?.takeIf { it in p.loadedTrayIds() } else null) ?: auto?.getOrNull(i) ?: p.unmatchedFallbackTray()
                     FilamentChip(type, colour, slot, p, editable, selected = false, opensPicker = true) { filament(i) }
                 }
             }
@@ -685,12 +688,12 @@ private fun FilamentChip(type: String, colour: String?, slot: Int, p: Printer, e
         ams.slotForTrayId(slot)?.let { ams to spools.getOrNull(it) }
     }.firstOrNull() else null
     val loaded = when {
-        slot == 254 -> p.external.firstOrNull { it.known }
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known } ?: p.external.firstOrNull { it.known }
+        // Each external holder stands for itself: an empty Ext 1 must not borrow Ext 2's colour, nor an empty Ext 2 Ext 1's.
+        slot == 254 || slot == 255 -> p.externalSpool(slot)?.takeIf { it.known }
         else -> loadedAms?.second
     }
     val trayLabel = when {
-        slot == 254 -> if (p.external.size > 1) "Ext 1" else "Ext"
+        slot == 254 -> if (p.info.external.size > 1) "Ext 1" else "Ext"
         slot == 255 -> "Ext 2"
         loadedAms == null -> "--"
         loadedAms.first.isSingleSlot() -> "HT"
@@ -741,8 +744,7 @@ private fun PreviewView(p: Printer, project: Project, plate: Int, auto: List<Int
     var colors by remember { mutableStateOf(false) }
     val modelColors = project.filaments.map { (_, colour) -> hexColor(colour) }
     fun spoolColor(slot: Int): Long? = when {
-        slot == 254 -> p.external.firstOrNull { it.known }?.color
-        slot == 255 -> p.external.getOrNull(1)?.takeIf { it.known }?.color ?: p.external.firstOrNull { it.known }?.color
+        slot >= 254 -> p.externalSpool(slot)?.takeIf { it.known }?.color // 254, 255: externalSpool resolves only those
         slot >= 0 -> p.ams.asSequence().mapNotNull { (ams, spools) ->
             ams.slotForTrayId(slot)?.let { spools.getOrNull(it)?.takeIf { spool -> spool.known }?.color }
         }.firstOrNull()
@@ -927,9 +929,10 @@ private fun FilamentPicker(p: Printer, project: Project, index: Int, auto: List<
                 Spacer(Modifier.width(10.dp)); T(if (ams.isSingleSlot()) "AMS HT" else "AMS ${ams.index} · slot ${slot % 4 + 1}", 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub); if (slot == current) { Spacer(Modifier.width(8.dp)); T("✓", 18.sp, C.Accent, FontWeight.Bold) }
             }
         }
-        p.external.forEachIndexed { i, spool ->
-            val slotId = if (i == 0) 254 else 255
-            val label = if (p.external.size > 1) "External spool ${i + 1}" else "External spool"
+        // Only loaded holders, as for the AMS above: an empty one cannot be printed from, so the pick would be dropped.
+        p.external.forEach { spool -> if (!spool.known) return@forEach
+            val slotId = spool.externalTray
+            val label = if (p.info.external.size > 1) "External spool ${spool.slot + 1}" else "External spool"
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { choose(slotId) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SpoolDot(Color(spool.color), 28.dp, bordered = false); Spacer(Modifier.width(10.dp)); T(label, 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub); if (current == slotId) { Spacer(Modifier.width(8.dp)); T("✓", 18.sp, C.Accent, FontWeight.Bold) }
             }
