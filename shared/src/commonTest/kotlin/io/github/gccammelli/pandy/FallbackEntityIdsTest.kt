@@ -1,5 +1,6 @@
 package io.github.gccammelli.pandy
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -101,6 +102,40 @@ class FallbackEntityIdsTest {
             both.setNumber(bed, 40.0)
             assertEquals("M140 S40\n", link.sent.last().o("print")!!.s("param"))
         } finally { direct.stop() }
+    }
+
+    @Test fun commandsDuringThePrintersRegistryReadStillGoToTheFallback() = runBlocking<Unit> {
+        val link = Link("""{"print":{"command":"push_status","gcode_state":"IDLE","bed_target_temper":0}}""")
+        val direct = DirectPrinter(LanConfig("192.0.2.1", "TEST123", "test-code", "X1C"), true, { link })
+        var dropOnce = true
+        val answering = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val reading = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val primary = object : HaBackend by direct {
+            override suspend fun stream(subscribe: JsonObject, onEvent: (JsonObject) -> Unit) {
+                if (dropOnce) { dropOnce = false; throw ApiException("dropped") }
+                direct.stream(subscribe, onEvent)
+            }
+            override suspend fun ws(commands: List<JsonObject>): List<kotlinx.serialization.json.JsonElement?> {
+                reading.complete(Unit); answering.await(); return direct.ws(commands)
+            }
+        }
+        val haPosts = mutableListOf<String>()
+        val fake = FakeHomeAssistant()
+        val ha = object : HaBackend by fake { override suspend fun post(path: String, body: String): String { haPosts += body; return fake.post(path, body) } }
+        val both = PreferPrimaryBackend(primary, ha, retryMs = 50)
+        try {
+            runCatching { both.stream(buildJsonObject { put("type", "subscribe_entities") }) {} }
+            val haBed = fake.printers().single().ids["number.target_bed_temperature"]!!
+            delay(80)
+            val read = async { both.printers() }
+            reading.await() // the printer is being asked for its registry
+            both.setNumber(haBed, 50.0)
+            assertEquals(1, haPosts.size, "the app still holds Home Assistant's IDs")
+            assertFalse(both.usingPrimary)
+            answering.complete(Unit)
+            read.await()
+            assertTrue(both.usingPrimary)
+        } finally { answering.complete(Unit); direct.stop() }
     }
 
     @Test fun aControlThePrinterDoesNotKnowIsAnErrorThatDoesNotFallBack() = runBlocking<Unit> {
