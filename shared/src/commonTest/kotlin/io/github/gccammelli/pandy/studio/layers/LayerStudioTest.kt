@@ -118,6 +118,8 @@ class LayerStudioTest {
         s.set("enable_support", Setting.One("1")); s.set("support_filament", Setting.One("2"))
         assertTrue(s.primeTower(), "supports in another filament: a tower")
         s.set("support_filament", Setting.One("0")); assertFalse(s.primeTower(), "0: the object's own filament")
+        s.set("support_filament", Setting.One("3")); assertFalse(s.primeTower(), "a filament the job doesn't have: no tower (checked on a phone)")
+        s.set("support_filament", Setting.One("0"))
         s.set("enable_support", Setting.One("0")); s.set("timelapse_type", Setting.One("1"))
         assertTrue(s.primeTower(), "a smooth timelapse: a tower")
         val plan = s.layerPlan()!!
@@ -259,6 +261,22 @@ class LayerReviewTest {
         assertEquals(4, p.count)
         val plate = LayerPlanner.plate(listOf(LayerInput("disc", 0.55, LayerPlanner.target(LayerHeights(ranges = listOf(HeightRange(0.0, 0.55, 0.18))), 0.55, limits), true)), limits, false)
         assertTrue(plate.errors.isEmpty(), plate.errors.toString())
+    }
+
+    @Test fun orcaTreeSupportsInTheirDefaultStyleAreOrganicSoTheyStopVariableLayers() = runBlocking {
+        // Found on a phone: OrcaSlicer refused "Variable layer height is not supported with Organic supports." for a
+        // tree support left on its default style, which Pandy didn't catch first.
+        val orca = object : Platform by StudioTestHost() { override suspend fun engineInfo() = io.github.gccammelli.pandy.studio.slicer.EngineInfo("2.5.0", "e", "r", id = "orca", name = "OrcaSlicer") }
+        val s = Studio(orca, this); s.load().join()
+        s.addSample("cube", Shapes.box(10f, 10f, 10f)); s.setLayers(s.scene.objects[0].id, LayerHeights(ranges = listOf(HeightRange(2.0, 4.0, 0.1))))
+        s.set("enable_support", Setting.One("1")); s.set("support_type", Setting.One("tree(auto)")); s.set("support_style", Setting.One("default"))
+        assertTrue(s.layerPlan()!!.errors.any { "organic" in it }, s.layerPlan()!!.errors.toString())
+        s.set("support_style", Setting.One("tree_slim")); assertTrue(s.layerPlan()!!.errors.isEmpty())
+        // Bambu Studio's default tree style isn't organic.
+        val b = Studio(StudioTestHost(), this); b.load().join()
+        b.addSample("cube", Shapes.box(10f, 10f, 10f)); b.setLayers(b.scene.objects[0].id, LayerHeights(ranges = listOf(HeightRange(2.0, 4.0, 0.1))))
+        b.set("enable_support", Setting.One("1")); b.set("support_type", Setting.One("tree(auto)")); b.set("support_style", Setting.One("default"))
+        assertTrue(b.layerPlan()!!.errors.isEmpty())
     }
 
     @Test fun summedHeightsDontAddAStrayLayerBeforeARange() {

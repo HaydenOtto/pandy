@@ -354,7 +354,7 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
     private fun toolsUsed(): Set<Int> {
         val used = scene.objects.map { it.filament + 1 }.toMutableSet()
         if (option("enable_support") == "1" || (option("raft_layers")?.toIntOrNull() ?: 0) > 0)
-            for (key in listOf("support_filament", "support_interface_filament")) option(key)?.toIntOrNull()?.takeIf { it > 0 }?.let { used += it }
+            for (key in listOf("support_filament", "support_interface_filament")) option(key)?.toIntOrNull()?.takeIf { it in 1..filaments.size }?.let { used += it } // a filament the job lacks: the engine uses the object's
         return used
     }
 
@@ -386,7 +386,9 @@ class Studio(private var platform: Platform, private val scope: CoroutineScope) 
         }
         val plan = LayerPlanner.plate(inputs, limits, primeTower())
         if (plan.custom) {
-            if (option("enable_support") == "1" && option("support_type")?.startsWith("tree") == true && option("support_style") == "tree_organic")
+            // OrcaSlicer's default tree style is organic (Print.cpp: "Orca: use organic as default"); a raft is support too.
+            val organic = option("support_style") == "tree_organic" || engine?.id == "orca" && (option("support_style") ?: "default") == "default"
+            if ((option("enable_support") == "1" || (option("raft_layers")?.toIntOrNull() ?: 0) > 0) && option("support_type")?.startsWith("tree") == true && organic)
                 errors += "Variable layer heights don't work with organic tree supports: choose another support style, or uniform layers."
             if (engine?.id == "orca" && filaments.any { (f, _) -> f.string("filament_shrinkage_compensation_z")?.removeSuffix("%")?.toDoubleOrNull()?.let { it != 100.0 } == true })
                 errors += "Variable layer heights don't work with a filament's Z shrinkage compensation: set it to 100% or use uniform layers."
