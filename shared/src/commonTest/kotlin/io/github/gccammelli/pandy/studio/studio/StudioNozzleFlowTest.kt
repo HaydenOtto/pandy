@@ -159,7 +159,7 @@ class StudioNozzleFlowTest {
     @Test fun theSlicedFileIsCheckedNotJustTheRequest() = studio {
         setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
         ignoreTypes = true
-        assertEquals(SliceState.Failed("The slicer didn't slice this plate for your printer's High Flow nozzles. Update the Pandy slicer plugin and slice again."), sliced())
+        assertEquals(SliceState.Failed("The slicer didn't slice this plate for your printer's High Flow nozzles. Update the Pandy slicer plugin and slice again.", pluginUpdate = true), sliced())
         ignoreTypes = false
         assertEquals(listOf("High Flow", "High Flow"), assertIs<SliceState.Done>(sliced()).nozzleVolumeTypes)
         assertEquals(listOf("High Flow", "Standard"), io.github.gccammelli.pandy.studio.slicer.slicedNozzleVolumeTypes(mapOf("Metadata/slice_info.config" to
@@ -239,7 +239,7 @@ class StudioNozzleFlowTest {
         fail = "Unsupported editor job field."
         setConnectedNozzles(x2d, listOf("High Flow", "High Flow"))
         assertEquals(SliceState.Failed("Your printer has High Flow nozzles, and this version of the Pandy slicer plugin only slices for Standard ones. " +
-            "Update the Pandy slicer plugin and slice again."), sliced())
+            "Update the Pandy slicer plugin and slice again.", pluginUpdate = true), sliced(), "the update is offered right there")
         setConnectedNozzles(null, null)
         assertEquals(SliceState.Failed("Unsupported editor job field."), sliced(), "a job without them: the plugin's own words")
     }

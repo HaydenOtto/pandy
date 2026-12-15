@@ -92,6 +92,31 @@ class PlateScreenTest {
         CompositionLocalProvider(io.github.gccammelli.pandy.LocalPlatform provides ui, LocalPlatform provides host) { AppTheme { PlateScreen(studio, nav) } }
     }
     private fun text(t: String) = compose.onNodeWithText(t)
+
+    /** Saves the screen for the pull request, when PANDY_FLOW_EVIDENCE names a folder. */
+    private fun evidence(name: String) {
+        val dir = System.getenv("PANDY_FLOW_EVIDENCE") ?: return
+        compose.runOnIdle {
+            val view = compose.activity.window.decorView
+            val bmp = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bmp))
+            java.io.File(dir).apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun aSliceThePluginIsTooOldForOffersTheUpdateOnThePlate() {
+        cube()
+        studio.state = SliceState.Failed(Studio.oldPluginNozzles(listOf("High Flow", "High Flow")), pluginUpdate = true)
+        show()
+        text("Update slicer").assertExists()
+        text("Not now").performClick()
+        assertEquals(SliceState.Idle, studio.state)
+        studio.state = SliceState.Failed("Object too tall.")
+        compose.waitForIdle()
+        text("Update slicer").assertDoesNotExist() // another failure: just its message
+        studio.state = SliceState.Failed(Studio.oldPluginNozzles(listOf("High Flow", "High Flow")), pluginUpdate = true)
+        evidence("plate-too-old")
+    }
     private fun cube() { studio.addSample("Mochi", Shapes.box(20f, 20f, 20f)) }
     private fun count(t: String) = compose.onAllNodesWithText(t, substring = true).fetchSemanticsNodes().size
 
