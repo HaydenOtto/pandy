@@ -31,6 +31,11 @@ Pandy only ever talks to a plugin signed with its own key, and the plugin only a
 (an Android `signature` permission). A Pandy built from source therefore needs a plugin built from source with the
 same key; the plugin from the releases works with Pandy from the releases.
 
+**Updates.** When Studio opens, Pandy reads the latest release once (nothing runs in the background, and offline it
+just skips the check). If that release is newer than the installed plugin, Studio's first screen shows **Update the
+slicer**; a slice the installed plugin is too old for (High Flow nozzles need a plugin newer than 0.1.4) offers the
+same button. The update goes through exactly the checks above, and Android asks to confirm it.
+
 To remove it, uninstall **Pandy Slicer** in Android's app settings. Pandy keeps working; Studio shows **Get the
 slicer** again.
 
@@ -62,6 +67,31 @@ slicer** again.
 * **Print** opens Pandy's print sheet: the printer, which loaded spool each filament uses, and the usual options.
   Nothing is sent until you confirm there. The printer must be online, idle and reachable on the LAN
   ([LAN Only and Developer Mode](setup.md)), as for every other print Pandy starts.
+
+## Printing one object after another
+
+**Print settings › Others › Print sequence › By object** prints each object to its full height before starting the
+next, instead of all of them layer by layer (the default). The toolhead then moves low beside objects that are already
+finished, so Studio checks the plate first, as Bambu Studio does, and refuses to slice a plate that would collide:
+
+* Objects must stand apart by the toolhead's reach for that printer, less 0.2 mm as in Bambu Studio (68 mm on an X1,
+  P1 or P1S, 72 mm on a P2S, 73 mm on an A1 or A1 mini, 96 mm on an H2D), more with a skirt round each object or a
+  brim. Objects all lower than the nozzle (about 4 mm) only need the nozzle's own room.
+* Objects print in the plate's order. Every object but the last must be lower than the toolhead (90 mm on an X1), and
+  lower than the gantry rod (34 mm on an X1) when an object printed after it is level with it front to back. Bambu
+  Studio and OrcaSlicer judge "level" differently (on an X1 within 33 and 34 mm, on an A1 within 56.5 and 36.5 mm);
+  Studio uses the wider, whichever engine slices.
+* **Arrange** spaces the objects out by the toolhead's reach and puts them in order of height, the tallest last.
+* The X1's first-layer scan is turned off for these plates: it would run between objects, moving the head where
+  nothing checks it. A sliced project that still scans between objects is refused.
+
+Every sliced file is then checked again, without trusting the slicer; the preview names any problem and **Print**
+stays off: Pandy follows each move in the G-code and refuses the file if the nozzle, the toolhead, the gantry rod or a
+command the printer carries out on its own (a tool change, homing, a scan) would reach anything already printed. The
+same check runs for model prints from MakerWorld, Thingiverse and Printables sliced on the phone. Files that Pandy
+Slicer slices on a server go from the server to the printer and do not have this check yet; the engine's own by-object
+check still applies there. Bambu Studio's own check leaves brims out; Pandy's does not, so a plate Bambu Studio
+accepts with brims nearly touching the toolhead's reach can be refused here.
 
 ## MakerWorld, Thingiverse and Printables
 

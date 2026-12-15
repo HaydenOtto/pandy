@@ -35,8 +35,9 @@ suspend fun phoneSliceResult(response: PhoneSlicerResponse, requested: Map<Strin
         file.copyOfRange(offset.toInt(), offset.toInt() + length)
     }?.second
     if (gcode == null || gcode.isEmpty()) throw ApiException("The slicer plugin returned a file without the selected sliced plate.")
-    if (io.github.gccammelli.pandy.studio.slicer.Safety.problems(gcode.decodeToString()).isNotEmpty())
-        throw ApiException("The sliced file failed its printer safety check.")
+    io.github.gccammelli.pandy.studio.slicer.Safety.problems(gcode.decodeToString()).firstOrNull()?.let {
+        throw ApiException("The sliced file failed its printer safety check. $it")
+    }
     return file to SlicedPlate(plate, 0, 0.0, filaments)
 }
 

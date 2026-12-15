@@ -24,6 +24,8 @@ data class SliceOutcome(val returnCode: Int, val message: String) {
  * Checks a sliced plate before it can be sent, as Pandy Slicer does: Bambu's printer start sequence must be there
  * (homing G28, and bed levelling G29 or the M1002 calibration hooks, before the first layer), and no temperature may
  * exceed a Bambu printer's limits. A slice from the engine always passes; this guards against broken presets.
+ * Nor may any move drive the toolhead into what is already printed ([SequenceGcode]), which matters when objects print
+ * one after another.
  */
 object Safety {
     const val MAX_NOZZLE = 350
@@ -47,6 +49,7 @@ object Safety {
             val s = temperature.find(code)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
             if (s > limit) out += "The sliced file sets $cmd S$s, beyond the printer's limit of $limit °C."
         }
+        out += SequenceGcode.problems(gcode)
         return out.distinct()
     }
 }

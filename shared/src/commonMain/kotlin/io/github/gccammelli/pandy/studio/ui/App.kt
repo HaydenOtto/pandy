@@ -61,6 +61,14 @@ object StudioSession {
     private val pendingPlates = mutableMapOf<String, Int>()
     /** The sliced plate the print sheet is showing. */
     var print by mutableStateOf<StudioPrint?>(null)
+    /** A newer slicer plugin than the installed one, found when Studio opened ([checkPluginUpdate]). */
+    var pluginUpdate by mutableStateOf<PluginDownload?>(null)
+    /** Whether this Pandy session has looked for one: once is enough. */
+    var pluginChecked = false
+    /** The version an update was handed to Android's installer for, until it is installed. */
+    var pluginInstalling by mutableStateOf<String?>(null)
+    /** Counts handoffs to Android's installer, so each one is watched afresh. */
+    var pluginAttempt by mutableStateOf(0)
     var notice by mutableStateOf<String?>(null)
     private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
 
@@ -154,7 +162,7 @@ object StudioSession {
     /** Back inside the tab; false at its first screen. */
     fun back(): Boolean = nav.back()
 
-    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; nav.stack.clear(); nav.stack += StudioScreen.Home }
+    fun reset() { studio = null; recents = null; pending.clear(); pendingPlates.clear(); asking = null; print = null; notice = null; pluginUpdate = null; pluginChecked = false; pluginInstalling = null; pluginAttempt = 0; nav.stack.clear(); nav.stack += StudioScreen.Home }
 }
 
 /** Lets the user pick models and adds them to the plate being edited; a file that can't be opened is reported, the rest still open. */
@@ -248,6 +256,11 @@ fun StudioTab(p: Printer) {
     val flow = io.github.gccammelli.pandy.nozzleFlows(p)
     LaunchedEffect(studio, known, flow, p.serial) { studio.setConnectedNozzles(known, flow, p.serial) }
     val nav = StudioSession.nav
+    LaunchedEffect(Unit) {
+        // An update installed while Studio was away: its offer goes, and so does the failure it was for.
+        reconcilePluginUpdate(ui)
+        checkPluginUpdate(ui)
+    }
     LaunchedEffect(studio.library, StudioSession.pending.size) { StudioSession.takePending() }
     CompositionLocalProvider(LocalPlatform provides host) {
         AnimatedContent(nav.current, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "studio") { s ->
