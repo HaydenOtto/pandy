@@ -318,6 +318,40 @@ class StudioIntegrationTest {
 
     // ---------- Print ----------
 
+    private fun externalOnly(vararg holders: Pair<String, String?>): Printer {
+        // No AMS; each holder is an entity id with its state json, or null for a holder whose state has not arrived.
+        val base = printer()
+        val json = kotlinx.serialization.json.Json
+        val states = holders.mapNotNull { (id, attrs) -> attrs?.let { id to Entity(id, "PLA", json.parseToJsonElement(it).jsonObject) } }.toMap()
+        return Printer(base.info.copy(ams = emptyList(), external = holders.map { it.first }), states)
+    }
+
+    @Test fun anUnmatchedOneFilamentPlateFallsBackOnlyToAHolderThatCanBeTheOne() {
+        val print = plate(filament(1, "PETG", "#000000"))
+        val set = """{"type":"PLA","color":"#FF8000"}"""
+        // One holder (an A1 whose spool may simply not be set): it prints from it, as before.
+        assertEquals(listOf(254), studioTrays(print, externalOnly("sensor.ext1" to set)))
+        // Two holders, only Ext 2 reporting: Ext 2 (255), never the silent Ext 1's 254.
+        assertEquals(listOf(255), studioTrays(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to set)))
+        assertEquals(listOf(255), studioMapping(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to set)))
+        // Two holders, both reporting, or neither: no guess.
+        assertEquals(listOf(-1), studioTrays(print, externalOnly("sensor.ext1" to set, "sensor.ext2" to set)))
+        assertEquals(listOf(-1), studioTrays(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to null)))
+        assertNull(studioMapping(print, externalOnly("sensor.ext1" to null, "sensor.ext2" to null)))
+    }
+
+    @Test fun aPickThatIsNoLongerLoadedStopsTheSendEvenWhenTheFallbackLandsOnItsTray() {
+        val print = plate(filament(1, "PETG", "#000000"))
+        val orange = """{"type":"PLA","color":"#FF8000"}"""
+        val pick = PickedSpool(255, "PLA", 0xFFFF8000)
+        assertTrue(studioPicksHold(print, externalOnly("sensor.ext1" to orange, "sensor.ext2" to orange), mapOf(0 to pick)))
+        // Ext 1 goes silent and Ext 2 is emptied: the fallback is 255 again, but the picked orange PLA is gone.
+        val now = externalOnly("sensor.ext1" to null, "sensor.ext2" to """{"type":"","empty":"true"}""")
+        assertEquals(listOf(255), studioTrays(print, now, mapOf(0 to pick)))
+        assertFalse(studioPicksHold(print, now, mapOf(0 to pick)))
+        assertTrue(studioPicksHold(print, now, emptyMap()))
+    }
+
     private fun printer(model: String = "X1C", vararg change: Pair<String, String>): Printer = runBlocking {
         val backend = FakeHomeAssistant(model)
         val changes = mapOf("sensor.print_status" to "idle") + change
