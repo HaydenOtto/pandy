@@ -341,7 +341,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
                     }
                     if (current == null || current.serial != p.serial || !current.online || current.printing || current.controlBlocked) throw ApiException("The selected printer is no longer ready. Review the print and try again.")
                     val filename = "pandy-${kotlin.random.Random.nextLong().toULong()}.gcode.3mf"
-                    val remotePath = withContext(Dispatchers.Default) { io.github.gccammelli.pandy.printerStorage(to).uploadPrint(to.serial, filename, output) }
+                    val remotePath = withContext(Dispatchers.Default) { io.github.gccammelli.pandy.printerStorage(to).uploadPrint(to.serial, filename, output, usbCache = to.model == "P2S") }
                     remotePath to details
                 } else withContext(Dispatchers.Default) { slicer!!.sliceAndUpload(bytes, selectedPlate, name, to, preset, buildPlateCode(selectedBuildPlate),
                     plainSpool?.second?.type, plainSpool?.second?.let { io.github.gccammelli.pandy.colorHex(it.color) }, selectedSettings) }

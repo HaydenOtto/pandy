@@ -98,13 +98,22 @@ class UploadFallbackTest {
         } finally { printer.stop() }
     }
 
+    @Test fun p2sFirstWriteToCacheReturnsUsbCacheUrl() = runBlocking<Unit> {
+        val storage = FakeStorage(mutableSetOf("/cache"))
+        val printer = DirectPrinter(p2s("P2S-CACHE"), storageFactory = { storage })
+        try {
+            assertEquals("file:///usb/cache/ok.gcode.3mf", printer.upload("ok.gcode.3mf", byteArrayOf(1)))
+            assertEquals(listOf("STOR /cache/ok.gcode.3mf"), storage.ops)
+        } finally { printer.stop() }
+    }
+
     @Test fun missingCacheIsCreatedWithMkdAndRetriedOn553() = runBlocking<Unit> {
         val dirs = mutableSetOf<String>()
         val storage = FakeStorage(dirs, mkdirResult = { dir -> dirs += dir })
         val printer = DirectPrinter(p2s("P2S-MKD"), storageFactory = { storage })
         try {
             val landed = printer.upload("cube.gcode.3mf", byteArrayOf(4, 5))
-            assertEquals("cache/cube.gcode.3mf", landed)
+            assertEquals("file:///usb/cache/cube.gcode.3mf", landed)
             assertEquals(
                 listOf("STOR /cache/cube.gcode.3mf", "MKD /cache", "STOR /cache/cube.gcode.3mf"),
                 storage.ops
@@ -127,7 +136,7 @@ class UploadFallbackTest {
         try {
             p2sPrinter.ws(listOf(buildJsonObject { put("type", "config/entity_registry/list") }))
             val first = p2sPrinter.upload("plate1.gcode.3mf", byteArrayOf(7, 8))
-            assertEquals("plate1.gcode.3mf", first)
+            assertEquals("file:///usb/plate1.gcode.3mf", first)
             assertEquals(
                 listOf("STOR /cache/plate1.gcode.3mf", "MKD /cache", "STOR /plate1.gcode.3mf"),
                 p2sStorage.ops
@@ -135,14 +144,14 @@ class UploadFallbackTest {
 
             p2sPrinter.post("/api/services/bambu_lab/print_project_file", buildJsonObject { put("filepath", first) }.toString())
             val print = p2sLink.sent.last().o("print")!!
-            assertEquals("file:///sdcard/plate1.gcode.3mf", print.s("url"))
+            assertEquals("file:///usb/plate1.gcode.3mf", print.s("url"))
             assertEquals("plate1.gcode.3mf", print.s("file"))
             assertEquals("plate1", print.s("subtask_name"))
 
             // Second upload to the same printer goes straight to the remembered root ("/").
             p2sStorage.ops.clear()
             val second = p2sPrinter.upload("plate2.gcode.3mf", byteArrayOf(9))
-            assertEquals("plate2.gcode.3mf", second)
+            assertEquals("file:///usb/plate2.gcode.3mf", second)
             assertEquals(listOf("STOR /plate2.gcode.3mf"), p2sStorage.ops)
 
             // Another printer still uses its own root (/cache).
@@ -207,7 +216,7 @@ class UploadFallbackTest {
         val storage = FakeStorage(dirs)
         val printer = DirectPrinter(p2s("P2S-REMOUNT"), storageFactory = { storage })
         try {
-            assertEquals("first.gcode.3mf", printer.upload("first.gcode.3mf", byteArrayOf(1)))
+            assertEquals("file:///usb/first.gcode.3mf", printer.upload("first.gcode.3mf", byteArrayOf(1)))
             storage.ops.clear()
 
             // "/" stops working and "/usb" is now the writable root.
@@ -302,7 +311,7 @@ class UploadFallbackTest {
         }).use { http ->
             val client = SlicerClient("slicer.local", null, http = http, storageFactory = { storage })
             val (path, _) = client.sliceAndUpload(byteArrayOf(9), 1, "model.3mf", p2s("P2S-SLICER"))
-            assertEquals("result.gcode.3mf", path)
+            assertEquals("file:///usb/result.gcode.3mf", path)
             assertContentEquals(byteArrayOf(1, 2, 3), storage.files["/result.gcode.3mf"])
         }
     }

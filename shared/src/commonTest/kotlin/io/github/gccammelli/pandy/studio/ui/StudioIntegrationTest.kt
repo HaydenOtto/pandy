@@ -392,6 +392,25 @@ class StudioIntegrationTest {
         } finally { Repo.state.value = before }
     }
 
+    @Test fun aP2sStudioPrintStartsFromTheUsbCacheUrlAndAnX1cKeepsTheSdcardOne() = runBlocking {
+        val before = Repo.state.value
+        val storage = object : io.github.gccammelli.pandy.PrinterStorage {
+            override suspend fun list(dir: String) = emptyList<io.github.gccammelli.pandy.FileEntry>()
+            override suspend fun read(path: String, offset: Long, length: Int) = ByteArray(0)
+            override suspend fun write(path: String, data: ByteArray, progress: (Float) -> Unit) {}
+        }
+        try {
+            for ((model, prefix) in listOf("P2S" to "file:///usb/cache/", "X1C" to "cache/")) {
+                val now = printer(model)
+                val started = mutableListOf<String>()
+                Repo.state.value = before.copy(printers = listOf(now))
+                sendStudioPrint(plate(filament(1, "PLA", "#FFFFFF"), preset = if (model == "P2S") "Bambu Lab P2S 0.4 nozzle" else "Bambu Lab X1 Carbon 0.4 nozzle"), now.serial, LanConfig("172.20.0.5", now.serial, "code", model), false, false, false,
+                    emptyMap(), { _, path, _ -> started += path }) { storage }
+                assertTrue(started.single().startsWith(prefix), "$model: $started")
+            }
+        } finally { Repo.state.value = before }
+    }
+
     private fun printer(model: String = "X1C", vararg change: Pair<String, String>, external: List<Pair<String, String?>>? = null): Printer = runBlocking {
         val backend = FakeHomeAssistant(model)
         val changes = mapOf("sensor.print_status" to "idle") + change

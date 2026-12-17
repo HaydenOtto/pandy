@@ -51,10 +51,14 @@ internal fun uploadPrintPath(root: String, name: String): String = when (root) {
     "/" -> name
     "/sdcard" -> "file:///sdcard/$name"
     "/usb" -> "file:///usb/$name"
+    "/usb/cache" -> "file:///usb/cache/$name"
     else -> "${root.trim('/')}/$name"
 }
 
 /** Builds the MQTT `project_file` `url` field for a filepath from `startPrint` or `print_project_file`. */
+/** Where `/cache` lives for the print command: on the P2S the printer's FTP root is its USB drive, so `file:///usb/cache/…`. */
+internal fun landedCache(usbCache: Boolean): String = if (usbCache) "/usb/cache" else "/cache"
+
 internal fun projectFileUrl(file: String): String {
     if ("//" in file) return file
     val clean = file.trimStart('/')
@@ -98,6 +102,7 @@ suspend fun PrinterStorage.uploadPrint(
     name: String,
     data: ByteArray,
     progress: (Float) -> Unit = {},
+    usbCache: Boolean = false,
 ): String {
     val fileName = name.trim()
     require(fileName.isNotEmpty() && '/' !in fileName && '\\' !in fileName && '\r' !in fileName && '\n' !in fileName) {
@@ -115,7 +120,12 @@ suspend fun PrinterStorage.uploadPrint(
             write(remotePath, data, progress)
             if (attempts.isNotEmpty()) AppLog.log("D", "PandyFtp", "upload STOR $root -> ok")
             UploadRootCache.set(serial, root)
-            return uploadPrintPath(root, fileName)
+            val landedRoot = when {
+                root == "/cache" -> landedCache(usbCache)
+                root == "/" && usbCache -> "/usb"
+                else -> root
+            }
+            return uploadPrintPath(landedRoot, fileName)
         } catch (e: PrinterStorageException) {
             if (!e.isWritePathRefusal()) throw e
             if (root == remembered) UploadRootCache.clear(serial)
@@ -149,7 +159,7 @@ suspend fun PrinterStorage.uploadPrint(
                     write(remotePath, data, progress)
                     AppLog.log("D", "PandyFtp", "upload STOR /cache (after MKD) -> ok")
                     UploadRootCache.set(serial, root)
-                    return uploadPrintPath(root, fileName)
+                    return uploadPrintPath(landedCache(usbCache), fileName)
                 } catch (e: PrinterStorageException) {
                     if (!e.isWritePathRefusal()) throw e
                     val reply = "${e.code} ${e.detail}".trim()
@@ -164,8 +174,8 @@ suspend fun PrinterStorage.uploadPrint(
 
     AppLog.log("D", "PandyFtp", "upload failed across all roots: ${logAttempts.joinToString("; ")}")
     throw ApiException(
-        "Couldn't upload print file to the printer (tried: ${attempts.joinToString("; ")}). " +
-            "Check that the printer's storage (USB drive or SD card) is inserted, has free space, and is writable."
+        "Couldn't upload print file to the printer. Printers like the P2S accept uploads only onto a USB drive or SD card: " +
+            "insert one (with free space) and try again. (Tried: ${attempts.joinToString("; ")})"
     )
 }
 

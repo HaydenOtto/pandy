@@ -877,7 +877,7 @@ class DirectPrinter(
 
     /** Puts a print file on the printer for [print_project_file] and returns its path there. */
     suspend fun upload(name: String, data: ByteArray, progress: (Float) -> Unit = {}): String =
-        storage.uploadPrint(config.serial, name, data, progress)
+        storage.uploadPrint(config.serial, name, data, progress, usbCache = config.model == "P2S")
 
     /** The printer's firmware version, from its get_version answer (the "ota" module). */
     private fun firmware(): String? = (report.o("info")?.get("module") as? JsonArray)?.mapNotNull { it as? JsonObject }
