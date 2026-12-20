@@ -138,6 +138,17 @@ const val PRINT_BUTTON_JS = """
     hideAppBanner();
     fixMakerWorldMenus();
     document.documentElement.classList.toggle('pandy-print', canPrint());
+    // MakerWorld reuses the node when the profile changes: once it no longer says Download 3MF, whatever it says now,
+    // Pandy's own Print and the equal-width row go again.
+    for (const action of document.querySelectorAll('.pandy-download')) {
+      if (DOWNLOAD.test(textOf(action)) || [...action.querySelectorAll('span')].some(node => DOWNLOAD.test(textOf(node)))) continue;
+      action.classList.remove('pandy-download');
+      const container = action.parentElement;
+      if (container) {
+        container.classList.remove('pandy-print-row');
+        for (const own of container.querySelectorAll(':scope > .pandy-print-button')) own.remove();
+      }
+    }
     for (const label of labels()) {
       const text = textOf(label);
       const action = actionFor(label);
@@ -163,16 +174,6 @@ const val PRINT_BUTTON_JS = """
         action.classList.add('pandy-download');
         split.classList.remove('pandy-split');
         continue;
-      }
-      // MakerWorld reuses the node when the profile changes: once it no longer says Download 3MF, Pandy's own Print and
-      // the equal-width row go again.
-      if (action.classList.contains('pandy-download')) {
-        action.classList.remove('pandy-download');
-        const container = action.parentElement;
-        if (container) {
-          container.classList.remove('pandy-print-row');
-          for (const own of container.querySelectorAll(':scope > .pandy-print-button')) own.remove();
-        }
       }
       if (!LABEL.test(text)) continue;
       if (!canPrint()) {
