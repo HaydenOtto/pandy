@@ -150,7 +150,7 @@ object SequenceGcode {
             if (text.startsWith("; ", i)) {
                 // Within this line only: a search to the end of the file for every comment would be quadratic.
                 val eq = text.substring(i, e).indexOf(" = ").let { if (it < 0) -1 else i + it }
-                if (eq in (i + 2) until e) out.putIfAbsent(text.substring(i + 2, eq).trim(), text.substring(eq + 3, e).trim())
+                if (eq in (i + 2) until e) out.getOrPut(text.substring(i + 2, eq).trim()) { text.substring(eq + 3, e).trim() }
             }
             i = e + 1
         }
