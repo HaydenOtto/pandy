@@ -137,10 +137,12 @@ const val PRINT_BUTTON_JS = """
   // Side by side, Print copies Download 3MF's height, corners and type so the pair reads as one set.
   const MATCHED = ['height', 'border-radius', 'font-size', 'font-weight', 'font-family', 'letter-spacing'];
   function matchDownload(own, action, leaf, row){
-    if (!row) { for (const name of MATCHED) own.style.removeProperty(name); own.style.removeProperty('align-self'); return; }
+    if (!row) { for (const name of MATCHED.concat('align-self', 'min-height')) own.style.removeProperty(name); return; }
     const box = getComputedStyle(action), type = getComputedStyle(leaf);
     const height = action.getBoundingClientRect().height;
-    if (height) own.style.setProperty('height', height + 'px', 'important');
+    // A Download 3MF lower than Print's usual 40px floor still sets the height; while it measures 0 (hidden), Print keeps its own.
+    if (height) { own.style.setProperty('height', height + 'px', 'important'); own.style.setProperty('min-height', '0', 'important'); }
+    else { own.style.removeProperty('height'); own.style.removeProperty('min-height'); }
     own.style.setProperty('align-self', 'center', 'important');
     own.style.setProperty('border-radius', box.borderRadius, 'important');
     for (const name of MATCHED.slice(2)) own.style.setProperty(name, type.getPropertyValue(name), 'important');

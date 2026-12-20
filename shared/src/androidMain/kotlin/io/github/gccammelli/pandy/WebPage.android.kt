@@ -34,8 +34,9 @@ actual fun WebPage(url: String, modifier: Modifier, onDownload: ((WebDownload) -
         if (isDebuggable) WebView.setWebContentsDebuggingEnabled(true)
         fun debugLog(message: String) { if (isDebuggable) android.util.Log.d("PandyWeb", message) }
         WebView(ctx).apply {
-            // A WebView without an exact height (AndroidView's default is wrap content) lays the page out with a zero-high
-            // viewport: CSS vh units are 0 and MakerWorld's header menus (max-height: 80vh) open as an empty strip.
+            // The WebView reads its own layout params: with wrap content (what a view added without any gets) it lays the page
+            // out with a zero-high viewport so the page can size it, and CSS vh units are 0. MakerWorld's header menus
+            // (max-height: 80vh) then open as an empty strip. Pandy always gives the page a fixed area to fill.
             layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
