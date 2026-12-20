@@ -25,7 +25,7 @@ const val PRINT_BUTTON_JS = """
     .pandy-print-button { display: none; }
     html.pandy-print .pandy-print-button { display: flex; align-items: center; justify-content: center; height: 48px; margin-bottom: 10px;
       border-radius: 8px; background: #AE006D; color: #fff; font-weight: 600; font-size: 17px; cursor: pointer; }
-    html.pandy-print .pandy-print-row > .pandy-print-button { flex: 1 1 0; min-width: 0; height: auto; min-height: 48px; margin: 0 8px 0 0; white-space: nowrap; }
+    html.pandy-print .pandy-print-row > .pandy-print-button { flex: 1 1 0; min-width: 0; height: auto; min-height: 40px; margin: 0 8px 0 0; white-space: nowrap; }
     html.pandy-print .pandy-print-row > .pandy-download { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; width: auto !important; }
     html.pandy-print .pandy-print-row > .pandy-download * { white-space: nowrap; }`;
   (document.head || document.documentElement).appendChild(css);
@@ -134,6 +134,17 @@ const val PRINT_BUTTON_JS = """
       panel.style.setProperty('overflow-y', 'auto', 'important');
     }
   }
+  // Side by side, Print copies Download 3MF's height, corners and type so the pair reads as one set.
+  const MATCHED = ['height', 'border-radius', 'font-size', 'font-weight', 'font-family', 'letter-spacing'];
+  function matchDownload(own, action, leaf, row){
+    if (!row) { for (const name of MATCHED) own.style.removeProperty(name); own.style.removeProperty('align-self'); return; }
+    const box = getComputedStyle(action), type = getComputedStyle(leaf);
+    const height = action.getBoundingClientRect().height;
+    if (height) own.style.setProperty('height', height + 'px', 'important');
+    own.style.setProperty('align-self', 'center', 'important');
+    own.style.setProperty('border-radius', box.borderRadius, 'important');
+    for (const name of MATCHED.slice(2)) own.style.setProperty(name, type.getPropertyValue(name), 'important');
+  }
   function patch(){
     hideAppBanner();
     fixMakerWorldMenus();
@@ -169,7 +180,10 @@ const val PRINT_BUTTON_JS = """
         // instead of squeezing Print down to a sliver.
         if (container) {
           const style = getComputedStyle(container);
-          container.classList.toggle('pandy-print-row', /flex/.test(style.display) && !/column/.test(style.flexDirection));
+          const row = /flex/.test(style.display) && !/column/.test(style.flexDirection);
+          container.classList.toggle('pandy-print-row', row);
+          const own = container.querySelector(':scope > .pandy-print-button');
+          if (own) matchDownload(own, action, leaf, row);
         }
         action.classList.add('pandy-download');
         split.classList.remove('pandy-split');
