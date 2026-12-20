@@ -35,6 +35,16 @@ class WebPageTest {
     @Suppress("UNCHECKED_CAST")
     private fun pending(bridge: Any) = bridge.javaClass.declaredFields.first { it.name.contains("pendingPrints") }.apply { isAccessible=true }.get(bridge) as Set<String>
 
+    @Test fun theWebViewFillsItsSpaceSoCssViewportUnitsAreNotZero() {
+        // With wrap content the page's viewport is zero high: vh is 0 and MakerWorld's header menus open empty.
+        compose.setContent { WebPage("https://makerworld.com",Modifier,null,WebState(),null) }
+        compose.runOnIdle {
+            val web=views(compose.activity.window.decorView).filterIsInstance<WebView>().single()
+            assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.height)
+            assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, web.layoutParams.width)
+        }
+    }
+
     @Test fun untrustedNativeDownloadUrlsAreRejectedEvenWithAValidBridgeToken() {
         val downloads=mutableListOf<WebDownload>()
         compose.setContent { WebPage("https://makerworld.com",Modifier,{downloads+=it},WebState(),null) }

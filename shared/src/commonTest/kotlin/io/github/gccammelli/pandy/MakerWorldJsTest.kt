@@ -20,6 +20,8 @@ class MakerWorldJsTest {
         // A recycled node that stops saying Download 3MF loses Pandy's Print and the row; a resize re-checks the layout.
         assertTrue(PRINT_BUTTON_JS.contains("classList.remove('pandy-download')"))
         assertTrue(PRINT_BUTTON_JS.contains("addEventListener('resize', queue)"))
+        // Side by side Print takes Download 3MF's height, corners and type.
+        assertTrue(PRINT_BUTTON_JS.contains("function matchDownload") && PRINT_BUTTON_JS.contains("'border-radius', box.borderRadius"))
         assertTrue(PRINT_BUTTON_JS.contains("button,[role=\"button\"],a"))
         assertTrue(PRINT_BUTTON_JS.contains("span[class*=\"primaryButton\"]"))
         assertTrue(PRINT_BUTTON_JS.contains("html.pandy-print .pandy-split"))
