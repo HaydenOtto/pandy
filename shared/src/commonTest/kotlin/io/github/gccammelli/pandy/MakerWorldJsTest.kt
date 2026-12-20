@@ -17,6 +17,9 @@ class MakerWorldJsTest {
         assertTrue(PRINT_BUTTON_JS.contains("pandy-print-button"))
         // In MakerWorld's phone layout the bar is a row: Print and Download 3MF share it evenly instead of Print being squeezed.
         assertTrue(PRINT_BUTTON_JS.contains("pandy-print-row") && PRINT_BUTTON_JS.contains("flex: 1 1 0"))
+        // A recycled node that stops saying Download 3MF loses Pandy's Print and the row; a resize re-checks the layout.
+        assertTrue(PRINT_BUTTON_JS.contains("classList.remove('pandy-download')"))
+        assertTrue(PRINT_BUTTON_JS.contains("addEventListener('resize', queue)"))
         assertTrue(PRINT_BUTTON_JS.contains("button,[role=\"button\"],a"))
         assertTrue(PRINT_BUTTON_JS.contains("span[class*=\"primaryButton\"]"))
         assertTrue(PRINT_BUTTON_JS.contains("html.pandy-print .pandy-split"))

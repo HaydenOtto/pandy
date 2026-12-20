@@ -164,6 +164,16 @@ const val PRINT_BUTTON_JS = """
         split.classList.remove('pandy-split');
         continue;
       }
+      // MakerWorld reuses the node when the profile changes: once it no longer says Download 3MF, Pandy's own Print and
+      // the equal-width row go again.
+      if (action.classList.contains('pandy-download')) {
+        action.classList.remove('pandy-download');
+        const container = action.parentElement;
+        if (container) {
+          container.classList.remove('pandy-print-row');
+          for (const own of container.querySelectorAll(':scope > .pandy-print-button')) own.remove();
+        }
+      }
       if (!LABEL.test(text)) continue;
       if (!canPrint()) {
         // Pandy can't print: MakerWorld's own label and action come back.
@@ -204,9 +214,12 @@ const val PRINT_BUTTON_JS = """
   }
   window.__pandyRepatch = patch;
   // Re-checked once per frame at most when the page changes (MakerWorld re-renders a lot).
+  // Turning the phone or resizing the window can switch MakerWorld's bar between a row and a column without a mutation.
   let queued = false;
-  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; patch(); }); } })
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; patch(); }); } };
+  new MutationObserver(queue)
     .observe(document.body || document.documentElement, { childList: true, subtree: true, characterData: true });
+  window.addEventListener('resize', queue);
   patch();
 })();
 """
