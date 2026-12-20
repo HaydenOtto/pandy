@@ -15,6 +15,8 @@ class MakerWorldJsTest {
         // "Download 3MF" stays a download: on models without a Handy option Pandy adds its own Print above it.
         assertTrue(!PRINT_BUTTON_JS.contains("|download 3mf|") && !PRINT_BUTTON_JS.contains("|print|download 3mf)"))
         assertTrue(PRINT_BUTTON_JS.contains("pandy-print-button"))
+        // In MakerWorld's phone layout the bar is a row: Print and Download 3MF share it evenly instead of Print being squeezed.
+        assertTrue(PRINT_BUTTON_JS.contains("pandy-print-row") && PRINT_BUTTON_JS.contains("flex: 1 1 0"))
         assertTrue(PRINT_BUTTON_JS.contains("button,[role=\"button\"],a"))
         assertTrue(PRINT_BUTTON_JS.contains("span[class*=\"primaryButton\"]"))
         assertTrue(PRINT_BUTTON_JS.contains("html.pandy-print .pandy-split"))

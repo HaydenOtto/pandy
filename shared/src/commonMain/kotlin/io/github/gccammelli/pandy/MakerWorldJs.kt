@@ -3,9 +3,10 @@ package io.github.gccammelli.pandy
 /**
  * MakerWorld's primary print action becomes Pandy's "Print": tapping it downloads the chosen profile to Pandy's print
  * sheet. On models MakerWorld can't hand to Handy the main button is "Download 3MF": that stays a download, and Pandy
- * adds its own Print above it. When Pandy can't print (window.__pandyCanPrint false: the printer takes commands only
- * from Bambu's apps) the page is left exactly as MakerWorld made it. Re-applied as the page changes (it's a
- * single-page app). Written against MakerWorld's markup of October 2026; debug builds let chrome://inspect inspect it.
+ * adds its own Print above it, or beside it at equal width where MakerWorld lays the bar out as a row (phones).
+ * When Pandy can't print (window.__pandyCanPrint false: the printer takes commands only from Bambu's apps) the page
+ * is left exactly as MakerWorld made it. Re-applied as the page changes (it's a single-page app). Written against
+ * MakerWorld's markup of October 2026; debug builds let chrome://inspect inspect it.
  */
 const val PRINT_BUTTON_JS = """
 (function(){
@@ -23,7 +24,10 @@ const val PRINT_BUTTON_JS = """
     html.pandy-print .pandy-split > .icon-box, html.pandy-print .pandy-split > .icon-box:hover { background: #7E004F !important; }
     .pandy-print-button { display: none; }
     html.pandy-print .pandy-print-button { display: flex; align-items: center; justify-content: center; height: 48px; margin-bottom: 10px;
-      border-radius: 8px; background: #AE006D; color: #fff; font-weight: 600; font-size: 17px; cursor: pointer; }`;
+      border-radius: 8px; background: #AE006D; color: #fff; font-weight: 600; font-size: 17px; cursor: pointer; }
+    html.pandy-print .pandy-print-row > .pandy-print-button { flex: 1 1 0; min-width: 0; height: auto; min-height: 48px; margin: 0 8px 0 0; white-space: nowrap; }
+    html.pandy-print .pandy-print-row > .pandy-download { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; width: auto !important; }
+    html.pandy-print .pandy-print-row > .pandy-download * { white-space: nowrap; }`;
   (document.head || document.documentElement).appendChild(css);
   const LABEL = /^(open in bambu (handy|studio)|download and open|print)$/i;
   const DOWNLOAD = /^download 3mf$/i;
@@ -150,6 +154,13 @@ const val PRINT_BUTTON_JS = """
           own.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); print(); } });
           container.insertBefore(own, action);
         }
+        // On phones MakerWorld lays its bar out as a row, so "above" becomes "beside": share the width evenly
+        // instead of squeezing Print down to a sliver.
+        if (container) {
+          const style = getComputedStyle(container);
+          container.classList.toggle('pandy-print-row', /flex/.test(style.display) && !/column/.test(style.flexDirection));
+        }
+        action.classList.add('pandy-download');
         split.classList.remove('pandy-split');
         continue;
       }
