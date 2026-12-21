@@ -22,6 +22,10 @@ class MakerWorldJsTest {
         assertTrue(PRINT_BUTTON_JS.contains("addEventListener('resize', queue)"))
         // Side by side Print takes Download 3MF's height, corners and type.
         assertTrue(PRINT_BUTTON_JS.contains("function matchDownload") && PRINT_BUTTON_JS.contains("'border-radius', box.borderRadius"))
+        // A Download lower than 40px lifts Print's floor; a hidden (0-high) Download drops the copied height; a column drops it all.
+        assertTrue(PRINT_BUTTON_JS.contains("own.style.setProperty('min-height', '0', 'important')"))
+        assertTrue(PRINT_BUTTON_JS.contains("else { own.style.removeProperty('height'); own.style.removeProperty('min-height'); }"))
+        assertTrue(PRINT_BUTTON_JS.contains("if (!row) { for (const name of MATCHED.concat('align-self', 'min-height')) own.style.removeProperty(name); return; }"))
         assertTrue(PRINT_BUTTON_JS.contains("button,[role=\"button\"],a"))
         assertTrue(PRINT_BUTTON_JS.contains("span[class*=\"primaryButton\"]"))
         assertTrue(PRINT_BUTTON_JS.contains("html.pandy-print .pandy-split"))
