@@ -1,0 +1,3 @@
+First version for F-Droid, with a new description and screenshots.
+
+Also recent: MakerWorld's header menus open again, and Pandy's Print button matches Download 3MF. External spools print from the right holder, and the filament card shows the chosen spool's colour.
