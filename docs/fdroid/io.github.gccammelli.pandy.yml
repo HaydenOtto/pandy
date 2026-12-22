@@ -3,7 +3,6 @@ AntiFeatures:
     en-US: The Models tab shows MakerWorld, Printables and Thingiverse, which are
       non-free websites. Printer control works without them.
 Categories:
-  - Connectivity
   - Remote Controller
 License: MIT
 AuthorName: Giancarlo Cammelli
