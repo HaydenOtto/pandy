@@ -15,9 +15,9 @@
 <p>A Bambu printer with <b>LAN Only Mode</b> and <b>Developer Mode</b> turned on, its access code, and a phone on the same network. If the printer isn't found automatically, you also need its IP address and serial number.</p>
 
 <b>Slicing needs an add-on</b>
-<p>Slicing on the phone uses Bambu Studio's or OrcaSlicer's own engine, in a separate free add-on (AGPL-3.0, about 180 MB, 64-bit ARM phones). The add-on is not on F-Droid: Pandy downloads it from GitHub, only after explaining this and only if you tap Download and install. F-Droid's checks do not cover it. Everything except slicing on the phone works without it. You can also slice on your own Pandy Slicer server.</p>
+<p>Slicing on the phone uses Bambu Studio's or OrcaSlicer's own engine, in a separate free add-on (AGPL-3.0, about 180 MB, 64-bit ARM phones). The add-on is not on F-Droid: Pandy downloads it from GitHub, only after explaining this and only if you tap Download and install. F-Droid's checks do not cover it. The Studio tab needs it; everything else works without it, and model prints can be sliced on your own Pandy Slicer server instead.</p>
 
 <b>Privacy</b>
-<p>No account, analytics, ads or crash reporting. In direct mode, printer traffic stays on your network. Home Assistant is optional. The model sites are ordinary web pages with their own privacy policies. If the add-on is installed, opening Studio asks GitHub whether there is a newer version.</p>
+<p>No account, analytics, ads or crash reporting. In direct mode, printer traffic stays on your network. Home Assistant is optional. The model sites are ordinary web pages with their own privacy policies. If the add-on is installed, Studio asks GitHub whether there is a newer version, usually once each time Pandy runs.</p>
 
 <p>Pandy is not made by or affiliated with Bambu Lab. Product names are trademarks of their owners.</p>
