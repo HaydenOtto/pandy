@@ -8,6 +8,8 @@ Pandy has no servers and collects nothing.
   Pandy only talks to the address you give.
 - **Pandy Slicer** (if you set it up): runs on your own machine. Pandy sends it the model to slice and, so it can put the
   result on the printer, the printer's address, serial number and access code.
-- **MakerWorld** (the Models tab): a web page from makerworld.com, with Bambu Lab's own privacy policy. Its sign-in stays
-  in the page's cookies on your phone; Pandy only reads the files you choose to print.
+- **MakerWorld, Printables and Thingiverse** (the Models tab): web pages from those sites, each with its own privacy
+  policy. A sign-in stays in the page's cookies on your phone; Pandy only reads the files you choose to print.
+- **GitHub** (Android, for the slicer add-on): Pandy downloads the add-on from GitHub when you ask for it. Once it is
+  installed, opening Studio asks GitHub for the latest version. GitHub sees your IP address, as with any download.
 - No analytics, no ads, no crash reporting.

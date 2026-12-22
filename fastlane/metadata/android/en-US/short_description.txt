@@ -1,1 +1,1 @@
-Control your Bambu printer locally in LAN-only mode.
+Control your Bambu printer on your own network and slice models on your phone

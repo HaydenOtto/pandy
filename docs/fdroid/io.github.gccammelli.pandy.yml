@@ -1,0 +1,36 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: The Models tab shows MakerWorld, Printables and Thingiverse, which are
+      non-free websites. Printer control works without them.
+Categories:
+  - Connectivity
+  - Remote Controller
+License: MIT
+AuthorName: Giancarlo Cammelli
+SourceCode: https://github.com/gccammelli/pandy
+IssueTracker: https://github.com/gccammelli/pandy/issues
+Changelog: https://github.com/gccammelli/pandy/releases
+Donate: https://buymeacoffee.com/cammelli
+
+AutoName: Pandy
+
+RepoType: git
+Repo: https://github.com/gccammelli/pandy.git
+Binaries: https://github.com/gccammelli/pandy/releases/download/v%v/pandy-v%v.apk
+
+Builds:
+  - versionName: 1.5.7
+    versionCode: 50
+    commit: 9b4188265e4bb24a5df00dd535bd70dae5899775
+    subdir: app
+    gradle:
+      - yes
+    scandelete:
+      - shared/src/androidUnitTest/resources
+
+AllowedAPKSigningKeys: 389504096b87bb5b901d89e9afd3fc7d8668a75f16e90f2027f2618c820ed38c
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 1.5.7
+CurrentVersionCode: 50

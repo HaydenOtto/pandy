@@ -1,21 +1,23 @@
-<p>Pandy is a companion app for Bambu printers in LAN-only mode. It talks directly to your printer on your local network and helps you monitor and control prints from your phone.</p>
-
-<p>Pandy is not a replacement for Bambu Handy. It is an unofficial companion for people who keep their printer in LAN-only mode.</p>
+<p>Pandy is an unofficial companion app for Bambu printers in LAN-only mode. It talks to the printer directly on your own network, without sending printer control through Bambu's cloud. A built-in demo printer lets you look around without one.</p>
 
 <b>What it does</b>
 <ul>
-<li>View printer status, progress, temperatures, fans, lights, speed, motion controls and HMS messages</li>
-<li>Pause, stop and skip prints, with AMS and filament controls</li>
-<li>Browse print files, thumbnails, history, reprints and timelapses</li>
-<li>Receive Android alerts when a print finishes, fails or needs attention</li>
-<li>Browse MakerWorld and send models to Pandy Slicer through Home Assistant</li>
-<li>Use light and dark themes and explore the built-in demo printer</li>
+<li>Shows printer status, camera, progress, temperatures and printer messages</li>
+<li>Controls temperatures, fans, light, speed, motion, the AMS and filament</li>
+<li>Pauses, stops and skips objects</li>
+<li>Browses print files, history, reprints and timelapses</li>
+<li>Alerts you when a print finishes, fails or needs attention, even with the screen off</li>
+<li>Opens MakerWorld, Printables and Thingiverse model pages, then slices and prints the models</li>
+<li>Studio: opens STL and 3MF files, arranges them on the plate, slices them and shows the layers before printing</li>
 </ul>
 
 <b>What you need</b>
-<p>A compatible Bambu printer with <b>LAN Only Mode</b> and <b>Developer Mode</b> enabled, its access code, and a phone on the same network. You may also need the printer's IP address and serial number if automatic discovery is unavailable.</p>
+<p>A Bambu printer with <b>LAN Only Mode</b> and <b>Developer Mode</b> turned on, its access code, and a phone on the same network. If the printer isn't found automatically, you also need its IP address and serial number.</p>
+
+<b>Slicing needs an add-on</b>
+<p>Slicing on the phone uses Bambu Studio's or OrcaSlicer's own engine, in a separate free add-on (AGPL-3.0, about 180 MB, 64-bit ARM phones). The add-on is not on F-Droid: Pandy downloads it from GitHub, only after explaining this and only if you tap Download and install. F-Droid's checks do not cover it. Everything except slicing on the phone works without it. You can also slice on your own Pandy Slicer server.</p>
 
 <b>Privacy</b>
-<p>In direct mode, printer communication stays on your local network and Pandy does not send printer control through Bambu's cloud. Home Assistant is optional; if you connect it, Pandy uses the Home Assistant connection and features you choose.</p>
+<p>No account, analytics, ads or crash reporting. In direct mode, printer traffic stays on your network. Home Assistant is optional. The model sites are ordinary web pages with their own privacy policies. If the add-on is installed, opening Studio asks GitHub whether there is a newer version.</p>
 
-<p>Pandy is unofficial and is not affiliated with Bambu Lab. Bambu Lab and related product names are trademarks of their respective owner.</p>
+<p>Pandy is not made by or affiliated with Bambu Lab. Product names are trademarks of their owners.</p>
