@@ -19,9 +19,9 @@ Repo: https://github.com/gccammelli/pandy.git
 Binaries: https://github.com/gccammelli/pandy/releases/download/v%v/pandy-v%v.apk
 
 Builds:
-  - versionName: 1.5.7
-    versionCode: 50
-    commit: 9b4188265e4bb24a5df00dd535bd70dae5899775
+  - versionName: 1.5.8
+    versionCode: 51
+    commit: d590eb6edede624963a749bdced44e4c15dee1b7
     subdir: app
     gradle:
       - yes
@@ -32,5 +32,5 @@ AllowedAPKSigningKeys: 389504096b87bb5b901d89e9afd3fc7d8668a75f16e90f2027f2618c8
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-CurrentVersion: 1.5.7
-CurrentVersionCode: 50
+CurrentVersion: 1.5.8
+CurrentVersionCode: 51
