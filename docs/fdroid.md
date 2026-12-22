@@ -22,8 +22,9 @@ F-Droid finds new versions from the `v*` tags. If a release does not match, F-Dr
 
 ## What reviewers will ask about
 
-- **Age**: F-Droid wants apps developed in public for at least 6 months, with a few exceptions. Pandy has been public
-  since 17 October 2026, so without an exception it qualifies from 17 April 2027.
+- **Age**: F-Droid wants apps developed in public for at least 6 months (3 when the rule was added in October 2026).
+  Pandy has been public since 17 October 2026, but authors who already maintain an app on F-Droid are exempt, and
+  [Meowstache](https://f-droid.org/packages/io.github.gccammelli.meowstache/) is there.
 - **Slicer plugin**: a separate AGPL-3.0 app with both engines (Bambu Studio and OrcaSlicer), downloaded from GitHub.
   F-Droid allows this only when the user opts in knowing that F-Droid's checks do not apply. The text is
   `SLICER_CONSENT` and `UPDATE_CHECKS` in `GetSlicer.kt`; keep that meaning when rewording.
