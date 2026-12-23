@@ -116,10 +116,12 @@ fun PrinterArt(modifier: Modifier, ams: Boolean, lit: Boolean, dark: Boolean = T
         val ah = bw * .2f
         drawRoundRect(Color(0xFF3A3A3E), Offset(left + bw * .04f, top - ah), Size(bw * .92f, ah), CornerRadius(bw * .03f))
         drawRoundRect(Color(0x55FFFFFF), Offset(left + bw * .1f, top - ah * .82f), Size(bw * .8f, ah * .55f), CornerRadius(bw * .02f))
-        // A single-slot unit (AMS HT) gets one centred spool; anything else the four slots of an AMS.
-        val xs = if (amsSlots.size == 1) listOf(.5f) else List(4) { .22f + it * .19f }
-        xs.forEachIndexed { i, x ->
-            amsSlot(amsSlots.getOrNull(i) ?: AmsSlotArt.Unknown, ah * .2f, Offset(left + bw * x, top - ah * .55f))
+        val count = when (amsSlots.size) { 1 -> 1; 9 -> 9; else -> 4 }
+        repeat(count) { i ->
+            val x = when (count) { 1 -> .5f; 9 -> .16f + i * .085f; else -> .22f + i * .19f }
+            val y = if (count == 9) (if (i % 2 == 0) .38f else .7f) else .55f
+            val radius = if (count == 9) .17f else .2f
+            amsSlot(amsSlots.getOrNull(i) ?: AmsSlotArt.Unknown, ah * radius, Offset(left + bw * x, top - ah * y))
         }
     }
     drawRoundRect(bodyColor, Offset(left, top), Size(bw, bh), CornerRadius(bw * .035f))

@@ -8,8 +8,15 @@ Pandy connects to the printer itself, on your local network.
 
 | Printer | Where |
 |---|---|
+| H3C (Android) | Enable **LAN Only Mode**, **Developer Mode** and **LAN Only Liveview** for the camera. Note the **Access Code**. |
 | X1, X1E, H2C, H2D, H2D Pro, H2S, P2S, X2D | Settings › Network: **LAN Only Mode** on, **Developer Mode** on, note the **Access Code** |
 | P1P, P1S, A1, A1 mini, A2L | Settings › WLAN: **LAN Only Mode** on, **Developer Mode** on, note the **Access Code** |
+
+On the H3C, open **Filament** to see the nine AMS 3H slots in their physical positions.
+Tap a spool for details. The PrintTools list shows each tool's input, nozzle and temperature.
+An **Ext** label in the PrintTools list means that the tool is routed to an external input even if the rack holds a spool.
+Storage and dryer readings come from separate sensors. When the printer reports a dryer timer, it appears under the dryer.
+Use Bambu Studio for tool changes, filament loading, drying and starting prints. Pandy does not send legacy four-slot commands to this rack.
 
 Developer Mode lets apps other than Bambu's control the printer (Bambu added this switch in 2025 firmware). Printers on
 older firmware have no such switch: LAN Only Mode and the access code are all they need. The access

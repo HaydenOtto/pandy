@@ -279,14 +279,14 @@ data class PrinterInfo(val haId: String, val serial: String, val name: String, v
                        /** The name given to the printer in Pandy (Settings › Device Name); it wins over the printer's own. */
                        val customName: String? = null)
 
-/** One AMS: [trays] are the tray sensors' entity ids by slot (1–4; an AMS HT has one). */
+/** One AMS: [trays] are the tray sensors' entity ids by slot (1–4, 1–9 for AMS 3H, one for AMS HT). */
 data class AmsInfo(val haId: String, val index: Int, val model: String, val ids: Map<String, String>, val trays: Map<Int, String>, val protocolId: Int? = null)
 
 /** A spool in an AMS slot or on the external holder, from the tray sensor's attributes. */
 data class Spool(val entityId: String, val slot: Int, val name: String, val type: String, val color: Long, val colors: List<Long>,
                  val remain: Int, val active: Boolean, val empty: Boolean, val nozzleMin: Int?, val nozzleMax: Int?, val filamentId: String?,
                  /** A Bambu RFID-tagged spool: the AMS sets its filament itself, and editing it can upset the AMS. */
-                 val rfid: Boolean = false) {
+                 val rfid: Boolean = false, val externalId: Int? = null) {
     val known get() = !empty && type.isNotBlank()
 }
 
@@ -296,7 +296,7 @@ fun spoolFrom(e: Entity, slot: Int): Spool {
         a.a("cols")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.let(::hexColor) }.orEmpty(),
         a.s("remain")?.toIntOrNull() ?: -1, a.s("active") == "true", a.s("empty") == "true" || e.state == "Empty",
         a.s("nozzle_temp_min")?.toIntOrNull(), a.s("nozzle_temp_max")?.toIntOrNull(), a.s("filament_id"),
-        rfid = a.s("tag_uid")?.any { it != '0' } == true)
+        rfid = a.s("tag_uid")?.any { it != '0' } == true, externalId = a.s("external_id")?.toIntOrNull())
 }
 
 /** "#RRGGBBAA" (the integration's format) or "#RRGGBB" → ARGB. Fully transparent spools show as light grey. */
@@ -352,6 +352,7 @@ fun printersFrom(devs: JsonArray, ents: JsonArray): List<PrinterInfo> {
             val isAms2 = !isHt && (rawModel.contains("2 Pro", true) || rawModel.contains("N3F", true) || rawModel.contains("AMS 2", true) ||
                 hw.contains("N3F", true) || name.contains("2 Pro", true) || hasDrying)
             val model = when {
+                rawModel == "AMS 3H" -> rawModel
                 isHt -> "AMS HT"
                 isAms2 -> "AMS 2 Pro"
                 else -> rawModel
@@ -369,7 +370,9 @@ fun printersFrom(devs: JsonArray, ents: JsonArray): List<PrinterInfo> {
             }
         val extDev = extChildren.firstOrNull()?.s("id")
         val extDevices = extChildren.mapNotNull { it.s("id") }
-        val ext = extChildren.flatMap { c ->
+        val toolInputs = byDevice[p.s("id")].orEmpty().filter { it.s("translation_key") == "external_spool" }
+            .mapNotNull { it.s("entity_id") }.filter { "_tool_" in it }.sorted()
+        val ext = toolInputs + extChildren.flatMap { c ->
             byDevice[c.s("id")].orEmpty()
                 .filter { it.s("translation_key") == "external_spool" && it.s("entity_id")?.startsWith("binary_sensor.") != true }
                 .mapNotNull { it.s("entity_id") }
@@ -473,12 +476,17 @@ class Printer(val info: PrinterInfo, private val states: Map<String, Entity>) {
     val mesh: PreviewMesh? get() = (Repo.directPrinter ?: Repo.extras as? DirectPrinter ?: Repo.ha as? DirectPrinter)?.takeIf { it.config.serial == serial }?.currentMesh
 
     val ams: List<Pair<AmsInfo, List<Spool?>>> get() = info.ams.map { a ->
-        val n = if (a.isSingleSlot()) 1 else 4
+        val n = a.slotCount()
         a to (1..n).map { slot -> a.trays[slot]?.let { states[it] }?.let { spoolFrom(it, slot) } }
     }
     /** The external spools whose state has arrived. Each keeps its holder's place among the configured ones in [Spool.slot]
      *  (see [externalTray]), so the list index is not a tray: with Ext 1's state missing, Ext 2 is first here. */
-    val external: List<Spool> get() = info.external.mapIndexedNotNull { i, id -> states[id]?.let { spoolFrom(it, i) } }
+    val external: List<Spool> get() = info.external.mapIndexedNotNull { i, id -> states[id]?.let {
+        val tray = it.attrs.s("external_id")?.toIntOrNull()?.takeIf { id -> id in 247..255 }
+        spoolFrom(it, if (tray != null) 255 - tray else i).takeIf { s -> tray == null || s.known }
+    } }
+    fun rackZones(a: AmsInfo) = a.ids["sensor.rack_zones"]?.let { states[it] }?.attrs?.a("zones")
+        .orEmpty().filterIsInstance<JsonObject>().mapNotNull(::rackZone).sortedBy { it.dryer }
     fun amsNum(a: AmsInfo, key: String) = a.ids[key]?.let { states[it] }?.num
     /** An AMS unit's temperature in Celsius, whatever unit Home Assistant displays it in. */
     fun amsTemp(a: AmsInfo) = a.ids["sensor.ams_temp"]?.let { states[it] }?.celsius
@@ -747,13 +755,14 @@ val AmsInfo.maxDryingTemp: Int
 
 /** The absolute tray ID used by the printer protocol: standard AMS 0–103, AMS HT 128–135. */
 fun AmsInfo.isSingleSlot() = isHt || protocolId?.let { it >= 128 } == true
-fun AmsInfo.isAms2Pro() = !isSingleSlot() && !model.contains("Lite", ignoreCase = true) && (
+fun AmsInfo.slotCount() = when { model == "AMS 3H" -> 9; isSingleSlot() -> 1; else -> 4 }
+fun AmsInfo.isAms2Pro() = model != "AMS 3H" && !isSingleSlot() && !model.contains("Lite", ignoreCase = true) && (
     model.contains("2 Pro", ignoreCase = true) || model.contains("N3F", ignoreCase = true) || model.contains("AMS 2", ignoreCase = true) ||
     ids.containsKey("binary_sensor.drying") || ids.containsKey("sensor.remaining_drying_time") || ids.containsKey("sensor.drying_target_temp") ||
     ids.keys.any { it.contains("drying") }
 )
 fun AmsInfo.supportsDrying() = isAms2Pro() || isHt || isSingleSlot()
-fun AmsInfo.displayName() = if (isSingleSlot()) "AMS HT" else "AMS ${'A' + index - 1}"
+fun AmsInfo.displayName() = if (model == "AMS 3H") model else if (isSingleSlot()) "AMS HT" else "AMS ${'A' + index - 1}"
 fun AmsInfo.modelBadge(): String? = when {
     isAms2Pro() -> "AMS 2 Pro"
     model.contains("Lite", ignoreCase = true) -> "AMS Lite"
@@ -764,19 +773,22 @@ fun AmsInfo.modelBadge(): String? = when {
 fun AmsInfo.amsId(): Int = protocolId?.takeIf { !isSingleSlot() || it >= 128 } ?: if (isSingleSlot()) 128 else index - 1
 
 fun AmsInfo.trayId(slot: Int): Int {
-    require(slot in 0 until if (isSingleSlot()) 1 else 4)
+    require(slot in 0 until slotCount())
+    // Encoded source, not the four-slot project-file mapping (32 * 4 would collide with AMS HT).
+    if (model == "AMS 3H") return (32 shl 8) + slot
     return if (isSingleSlot()) amsId() else amsId() * 4 + slot
 }
 
 /** Returns this AMS's physical slot for an absolute tray ID, or null when it belongs elsewhere. */
 fun AmsInfo.slotForTrayId(id: Int): Int? {
+    if (model == "AMS 3H") return (id - (32 shl 8)).takeIf { it in 0..8 }
     return if (isSingleSlot()) id.takeIf { it == amsId() }?.let { 0 }
     else id.takeIf { it in amsId() * 4 until (amsId() + 1) * 4 }?.minus(amsId() * 4)
 }
 
 fun isAmsTrayId(id: Int) = id in 0..103 || id in 128..135
 
-fun AmsInfo.slotLabel(slot: Int) = "${'A' + index - 1}${slot + 1}"
+fun AmsInfo.slotLabel(slot: Int) = if (model == "AMS 3H") "Tool ${slot + 1}" else "${'A' + index - 1}${slot + 1}"
 
 /** The spool currently feeding the toolhead (from AMS or external holder). */
 fun Printer.activeSpool(): Pair<String, Spool>? {
@@ -823,10 +835,10 @@ fun Printer.loadedTrayIds(): Set<Int> = ams.flatMap { (a, spools) ->
     spools.mapIndexedNotNull { i, s -> s?.takeIf { it.known }?.let { a.trayId(i) } }
 }.toSet() + external.mapNotNull { s -> if (s.known) s.externalTray else null }
 
-/** An external spool's tray id from its holder ([Spool.slot]): 254 for the first holder, 255 for the second. */
-val Spool.externalTray: Int get() = if (slot == 0) 254 else 255
+/** H3C reports a physical input id. Older printers use 254 and 255 for the two holders. */
+val Spool.externalTray: Int get() = externalId ?: if (slot == 0) 254 else 255
 
-/** The external spool on tray 254 or 255, if its state has arrived. */
+/** The external spool on this tray, if its state has arrived. */
 fun Printer.externalSpool(tray: Int): Spool? = external.firstOrNull { it.externalTray == tray }
 
 /** The tray a filament prints from when nothing matches it: on a printer with no AMS and one external spool reporting, that
@@ -840,9 +852,9 @@ fun Printer.unmatchedFallbackTray(): Int = when {
 }
 
 /** [index] is the holder ([Spool.slot]), not a position in [Printer.external], which skips holders that do not report. */
-fun Printer.externalBadge(index: Int): String = if (info.external.size > 1) "Ext ${index + 1}" else "Ext"
+fun Printer.externalBadge(index: Int): String = if (model == "H3C") "Ext ${index + 1}" else if (info.external.size > 1) "Ext ${index + 1}" else "Ext"
 fun Printer.externalTitle(index: Int): String =
-    if (info.external.size > 1) "External Spool ${index + 1} (${if (index == 0) "Left / Main" else "Right / Aux"})" else "External Spool"
+    if (model == "H3C") "Tool ${index + 1} external input" else if (info.external.size > 1) "External Spool ${index + 1} (${if (index == 0) "Left / Main" else "Right / Aux"})" else "External Spool"
 
 /**
  * Whether an AMS is known to feed the nozzle on [side] ("left" or "right"). Only an explicit left/right (or a track

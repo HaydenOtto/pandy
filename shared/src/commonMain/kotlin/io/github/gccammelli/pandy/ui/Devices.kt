@@ -219,7 +219,7 @@ private fun PrinterPage(p: Printer) = Box(Modifier.fillMaxSize().background(C.Ca
             }
         }
     } else {
-        TempChip("nozzle", p.nozzle, p.nozzleTarget, Modifier.align(Alignment.TopStart))
+        TempChip("nozzle", p.nozzle, p.nozzleTarget, Modifier.align(Alignment.TopStart), label = p.state("sensor.print_tools")?.let { "T$it" })
         if (p.chamber != null) TempChip("chamber", p.chamber, p.chamberTarget, Modifier.align(Alignment.TopEnd))
         TempChip("bed", p.bed, p.bedTarget, Modifier.align(Alignment.BottomStart))
         p.ams.firstOrNull()?.let { (a, _) ->
@@ -487,6 +487,10 @@ private fun FilamentCard(p: Printer, onClick: () -> Unit) = Card(padding = andro
     if (p.ams.isEmpty() && visibleExt.isEmpty()) { T("No AMS or external spool in Home Assistant", 13.sp, C.Sub); return@Card }
     p.ams.forEachIndexed { idx, (a, trays) ->
         if (idx > 0) Gap(12.dp)
+        if (a.model == "AMS 3H") {
+            RackSlots(p, a, trays)
+            return@forEachIndexed
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(a.displayName(), 13.sp, C.Sub)
             a.modelBadge()?.let { badge ->

@@ -320,6 +320,40 @@ class ScreenTest {
     }
 
     @Test fun skipShowsObjects() = show("Skip Parts") { SkipScreen(printer) }
+    @Test fun h3cFilamentLayout() {
+        val report = System.getenv("PANDY_STATUS_FILE")?.let { json.parseToJsonElement(java.io.File(it).readText()).jsonObject }
+        val p = h3cPrinter(report ?: h3cStatus())
+        show("Filament") { FilamentScreen(p) }
+        compose.onNodeWithText("AMS 3H").assertIsDisplayed()
+        compose.onNodeWithText("PrintTools").assertExists()
+        compose.onNodeWithText("Right / Aux", substring = true).assertDoesNotExist()
+        if (report == null) {
+            compose.onNodeWithText("Tool 4 mounted").assertIsDisplayed()
+            compose.onNodeWithText("Slot 9").assertExists()
+            compose.onNodeWithText("Ext 8").assertExists()
+        }
+        System.getenv("PANDY_FILAMENT_EVIDENCE")?.let { path ->
+            val initial = ThemeMode.mode
+            for (mode in listOf("light", "dark")) {
+                compose.runOnIdle { Repo.setTheme(mode) }
+                compose.mainClock.advanceTimeBy(500)
+                compose.runOnIdle {
+                    val view = compose.activity.window.decorView
+                    val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    view.draw(Canvas(bitmap))
+                    val file = if (mode == "light") path else "$path.dark.png"
+                    java.io.File(file).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+            }
+            compose.runOnIdle { Repo.setTheme(initial) }
+        }
+        if (report == null) {
+            compose.onAllNodesWithText("9").onFirst().performClick()
+            compose.onNodeWithText("Set filament price").assertExists()
+            compose.onNodeWithText("Load").assertDoesNotExist()
+        }
+    }
+
     @Test fun filamentShowsSpools() = show("Filament") { FilamentScreen(printer) }
     @Test fun settingsShowPrinter() = show("Settings") { PrinterSettingsScreen(printer) }
     @Test fun calibrationShowsOptions() = show("Calibration") { CalibrationScreen(printer) }

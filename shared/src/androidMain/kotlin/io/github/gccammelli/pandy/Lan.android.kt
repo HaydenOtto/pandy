@@ -36,7 +36,7 @@ import kotlin.coroutines.resume
  * integration) and name the printer's serial. The address isn't checked: printers are reached by IP.
  */
 object BambuTls {
-    private val CERTS = listOf("bambu.cert", "bambu_h2c_251122.cert", "bambu_p2s_250626.cert", "bambu_x2c_260425.cert")
+    private val CERTS = listOf("bambu.cert", "bambu_h2c_251122.cert", "bambu_h3c_260116.cert", "bambu_p2s_250626.cert", "bambu_x2c_260425.cert")
     private var trust: X509TrustManager? = null
     private val contexts = mutableMapOf<String, SSLSocketFactory>()
     val sslContexts = mutableMapOf<String, SSLContext>()

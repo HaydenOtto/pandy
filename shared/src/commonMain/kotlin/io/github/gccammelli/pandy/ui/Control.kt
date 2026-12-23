@@ -92,7 +92,7 @@ fun ControlScreen(p: Printer) {
                         TempChip("bed", p.bed, p.bedTarget, Modifier.align(Alignment.BottomStart), background = C.Card)
                     }
                 } else {
-                    TempChip("nozzle", p.nozzle, p.nozzleTarget, Modifier.align(Alignment.TopStart), background = C.Card)
+                    TempChip("nozzle", p.nozzle, p.nozzleTarget, Modifier.align(Alignment.TopStart), label = p.state("sensor.print_tools")?.let { "T$it" }, background = C.Card)
                     if (p.chamber != null) TempChip("chamber", p.chamber, p.chamberTarget, Modifier.align(Alignment.TopEnd), background = C.Card)
                     TempChip("bed", p.bed, p.bedTarget, Modifier.align(Alignment.BottomStart), background = C.Card)
                 }

@@ -166,6 +166,23 @@ class DirectPrinterTest {
         } finally { printer.stop() }
     }
 
+    @Test fun h3cManualAndDiscoveredPrintersUseTheSecureCameraAndChamberSensor() = runBlocking<Unit> {
+        val serial = "32XTEST00000000"
+        for (id in listOf("N10", "H3C", "Bambu Lab H3C")) assertEquals("H3C", modelName(id))
+        for (id in listOf(null, "N10", "unrecognised")) {
+            val model = modelName(id, serial)
+            assertEquals("H3C", model)
+            val h3c = config.copy(serial = serial, model = model)
+            val link = Link(report(""","device":{"ctc":{"info":{"temp":33}}}"""))
+            val printer = DirectPrinter(h3c, true, { link })
+            try {
+                assertTrue(registry(printer).any { it.jsonObject.s("translation_key") == "chamber_temp" })
+                val camera = printer.ws(listOf(buildJsonObject { put("type", "camera/stream") })).single()!!.jsonObject.s("url")
+                assertEquals("rtsps://bblp:test-code@192.0.2.1:322/streaming/live/1#$serial", camera)
+            } finally { printer.stop() }
+        }
+    }
+
     @Test fun registryStateAndCameraAreConsistent() = runBlocking<Unit> {
         val link = Link(report())
         val printer = DirectPrinter(config, true, { link })

@@ -1,5 +1,7 @@
 package io.github.gccammelli.pandy.ui
 
+import io.github.gccammelli.pandy.externalBadge
+import io.github.gccammelli.pandy.externalTitle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -232,7 +234,7 @@ fun CheckDot(on: Boolean, disabled: Boolean = false) =
 
 // ---------- Filament ----------
 
-/** Filament: each AMS with its humidity and temperature and four slots; tap a slot for its details, load and unload. */
+/** Filament and climate by AMS. The H3C tool rack is read-only. */
 @Composable
 fun FilamentScreen(p: Printer) {
     val err = errorToast()
@@ -243,6 +245,11 @@ fun FilamentScreen(p: Printer) {
     Page("Filament", { Nav.back() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
             p.ams.forEach { (a, trays) ->
+                if (a.model == "AMS 3H") {
+                    Card { RackSlots(p, a, trays) { open = it } }
+                    Gap(12.dp)
+                    return@forEach
+                }
                 Card {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         T(a.displayName(), 16.sp, weight = FontWeight.Bold)
@@ -306,6 +313,7 @@ fun FilamentScreen(p: Printer) {
                 }
                 Gap(12.dp)
             }
+            if (p.model == "H3C") ToolTable(p)
             if (p.external.isNotEmpty()) Card {
                 T(if (p.info.external.size > 1) "External Spools" else "External Spool", 16.sp, weight = FontWeight.Bold)
                 Gap(12.dp)
@@ -313,14 +321,11 @@ fun FilamentScreen(p: Printer) {
                     if (row > 0) Gap(10.dp)
                     val i = s.slot // the holder: the list skips one that does not report
                     Row(Modifier.fillMaxWidth().clickable { open = s }, verticalAlignment = Alignment.CenterVertically) {
-                        val badge = if (p.info.external.size > 1) "Ext ${i + 1}" else "Ext"
+                        val badge = p.externalBadge(i)
                         SlotTile(s, badge, Modifier.width(64.dp))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            if (p.info.external.size > 1) {
-                                val side = if (i == 0) "Left / Main" else "Right / Aux"
-                                T("External Spool ${i + 1} ($side)", 12.sp, C.Sub)
-                            }
+                            if (p.model == "H3C" || p.info.external.size > 1) T(p.externalTitle(i), 12.sp, C.Sub)
                             T(if (s.known) s.name else "Not set", 15.sp)
                             T(if (s.active) "In use" else s.type, 12.sp, if (s.active) C.Accent else C.Sub)
                         }
@@ -328,14 +333,16 @@ fun FilamentScreen(p: Printer) {
                 }
             }
             Gap(16.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (p.model == "H3C") T("Tap a spool for details. Use Bambu Studio to change tools, load filament or start drying.",
+                12.sp, C.Text.copy(alpha = .72f), modifier = Modifier.padding(horizontal = 16.dp), lh = 17.sp)
+            else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlineButton("Unload", C.Text, Modifier.weight(1f)) { if (p.printing) err("Can't unload while printing") else p.unload(err) }
             }
         }
     }
     edit?.let { s -> EditFilamentSheet(p, s) { edit = null } }
     open?.let { s ->
-        Sheet({ open = null }, s.name.ifBlank { "Empty slot" }, centeredTitle = true, confirm = if (p.printing || !s.known) null else "Load", onConfirm = { p.load(s, err); open = null }) {
+        Sheet({ open = null }, s.name.ifBlank { "Empty slot" }, centeredTitle = true, confirm = if (p.model == "H3C" || p.printing || !s.known) null else "Load", onConfirm = { p.load(s, err); open = null }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(s.color)))
                 Spacer(Modifier.width(16.dp))
@@ -351,7 +358,7 @@ fun FilamentScreen(p: Printer) {
                 Gap(12.dp)
                 OutlineButton("Set filament price", C.Text, Modifier.fillMaxWidth()) { priceSpool = s; open = null }
             }
-            if ((Repo.direct || Repo.demo) && !p.printing) {
+            if (p.model != "H3C" && (Repo.direct || Repo.demo) && !p.printing) {
                 Gap(10.dp)
                 if (s.rfid) T("This spool has a Bambu tag, so the AMS reads its filament itself. Only spools without a tag can be edited.", 12.sp, C.Sub, lh = 17.sp)
                 else OutlineButton("Edit filament", C.Accent, Modifier.fillMaxWidth()) { edit = s; open = null }

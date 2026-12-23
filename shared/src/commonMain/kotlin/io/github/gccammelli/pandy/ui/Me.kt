@@ -247,14 +247,14 @@ fun ReprintSheet(p: Printer, f: CachedFile, close: () -> Unit) {
                     if (ext != null) {
                         SpoolDot(Color(ext.color))
                         Spacer(Modifier.width(8.dp)); T("${p.externalBadge(ext.slot)} ${ext.type}", 13.sp)
-                    } else if (t == null || t >= 254) T("External spool", 13.sp, C.Sub)
+                    } else if (t == null || t in 247..255) T("External spool", 13.sp, C.Sub)
                     else {
                         val match = p.ams.asSequence().mapNotNull { (a, spools) -> a.slotForTrayId(t)?.let { a to spools.getOrNull(it) } }.firstOrNull()
                         val a = match?.first
                         val s = match?.second
                         val slot = a?.slotForTrayId(t)
                         SpoolDot(Color(s?.color ?: 0xFFDDDDDD))
-                        Spacer(Modifier.width(8.dp)); T(if (a?.isSingleSlot() == true) "HT ${s?.type.orEmpty()}" else "${a?.let { 'A' + it.index - 1 }}${slot?.plus(1) ?: ""} ${s?.type.orEmpty()}", 13.sp)
+                        Spacer(Modifier.width(8.dp)); T(if (a?.model == "AMS 3H") "Tool ${slot?.plus(1)} ${s?.type.orEmpty()}" else if (a?.isSingleSlot() == true) "HT ${s?.type.orEmpty()}" else "${a?.let { 'A' + it.index - 1 }}${slot?.plus(1) ?: ""} ${s?.type.orEmpty()}", 13.sp)
                     }
                 }
             }
