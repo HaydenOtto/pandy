@@ -99,6 +99,7 @@ class SlicerClient(
      */
     suspend fun sliceAndUpload(data: ByteArray, plate: Int, name: String, to: LanConfig, printer: String? = null, bedType: String = "auto",
                                 filamentType: String? = null, filamentColor: String? = null, settings: Map<String, String> = emptyMap()): Pair<String, SlicedPlate?> {
+        if (to.model == "H3C") throw ApiException(H3C_PRINT_BLOCK)
         val printerParam = printer?.let { "&printer=${it.encodeURLParam()}" }.orEmpty()
         val bed = "&bed_type=${bedType.encodeURLParam()}"
         val (at, cookie) = target()

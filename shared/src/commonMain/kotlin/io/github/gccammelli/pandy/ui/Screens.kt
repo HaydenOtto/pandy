@@ -281,7 +281,7 @@ fun FilamentScreen(p: Printer) {
                     }
                     Gap(10.dp)
                     T("Humidity level 1 (dry) to 5 (wet). Dry the filament above 3.", 12.sp, C.Sub)
-                    if (a.supportsDrying()) {
+                    if (p.model != "H3C" && a.supportsDrying()) {
                         Gap(12.dp)
                         val isDrying = p.amsIsDrying(a)
                         val remaining = p.amsDryingRemaining(a)
@@ -574,7 +574,7 @@ fun AmsSettingsScreen(p: Printer) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
             if (p.info.ams.isEmpty()) Empty("No AMS connected") else {
                 p.info.ams.forEach { ams -> AmsSettingsCard(p, ams, err); Gap(12.dp) }
-                val canSend = (Repo.direct || Repo.demo) && p.online
+                val canSend = p.model != "H3C" && (Repo.direct || Repo.demo) && p.online
                 val autoRefill = p.flag("auto_switch_filament")
                 if (Repo.showUnavailable || canSend && autoRefill != null) Group {
                     if (autoRefill == null) {
@@ -582,7 +582,8 @@ fun AmsSettingsScreen(p: Printer) {
                     } else PrinterFlagToggle(p, "AMS Auto-Refill", "auto_switch_filament", canSend) { next, revert -> p.setPrintOption("auto_switch_filament", next) { message -> revert(); err(message) } }
                 }
                 Gap(12.dp)
-                T(if (!Repo.direct && !Repo.demo) "Home Assistant shows AMS state but does not expose these printer settings."
+                T(if (p.model == "H3C") "Use Bambu Studio to change AMS settings on the H3C."
+                    else if (!Repo.direct && !Repo.demo) "Home Assistant shows AMS state but does not expose these printer settings."
                     else "Changes are sent to the printer and will appear again after its next status report.",
                     12.sp, C.Sub, lh = 17.sp, modifier = Modifier.padding(horizontal = 6.dp))
             }
@@ -599,7 +600,7 @@ private fun AmsSettingsCard(p: Printer, ams: io.github.gccammelli.pandy.AmsInfo,
     var insertion by remember(ams.haId, insertionRemote) { mutableStateOf(insertionRemote ?: false) }
     var remaining by remember(ams.haId, remainingRemote) { mutableStateOf(remainingRemote ?: false) }
     val settingsKnown = startupRemote != null && insertionRemote != null && remainingRemote != null
-    val canSend = (Repo.direct || Repo.demo) && p.online && settingsKnown
+    val canSend = p.model != "H3C" && (Repo.direct || Repo.demo) && p.online && settingsKnown
     fun update(start: Boolean = startup, insert: Boolean = insertion, remain: Boolean = remaining, revert: () -> Unit = {}) {
         if (!settingsKnown) { revert(); return }
         p.setAmsSettings(ams.amsId(), start, insert, remain) { message -> revert(); err(message) }

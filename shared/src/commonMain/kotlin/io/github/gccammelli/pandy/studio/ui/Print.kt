@@ -4,6 +4,7 @@ package io.github.gccammelli.pandy.studio.ui
 
 import io.github.gccammelli.pandy.ui.*
 
+import io.github.gccammelli.pandy.H3C_PRINT_BLOCK
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +52,7 @@ import kotlinx.coroutines.withContext
 
 /** Why the plate can't be printed on [p] now, or null. G-code is made for one printer and nozzle: never sent to another. */
 fun studioPrintBlock(print: StudioPrint, p: Printer): String? {
+    if (p.model == "H3C") return H3C_PRINT_BLOCK
     val preset = printerPreset(p.model, p.state("sensor.nozzle_diameter"))
     return when {
         !p.online -> "${p.name} is offline."
@@ -96,7 +98,7 @@ fun studioTrays(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool> = 
     return print.filaments.mapIndexed { i, f ->
         val sameType = loaded.filter { it.second.type.equals(f["type"], ignoreCase = true) }
         picked[i]?.takeIf { c -> loaded.any { it.first == c.tray && it.second.type == c.type && it.second.color == c.color } }?.tray
-            ?: (sameType.filter { it.first < 254 }.ifEmpty { sameType }).minByOrNull { colorDistance(it.second.color, io.github.gccammelli.pandy.hexColor(f["color"])) }?.first
+            ?: (sameType.filter { it.first !in 247..255 }.ifEmpty { sameType }).minByOrNull { colorDistance(it.second.color, io.github.gccammelli.pandy.hexColor(f["color"])) }?.first
             ?: if (print.filaments.size == 1) p.unmatchedFallbackTray() else -1
     }
 }
@@ -124,7 +126,9 @@ fun studioMapping(print: StudioPrint, p: Printer, picked: Map<Int, PickedSpool> 
 }
 
 /** "AMS A2", "AMS HT A", "External spool". */
-fun trayLabel(tray: Int): String = when {
+fun trayLabel(tray: Int, h3c: Boolean = false): String = when {
+    tray in 8192..8200 -> "Tool ${tray - 8191}"
+    h3c && tray in 247..255 -> "Ext ${256 - tray}"
     tray < 0 -> "No matching filament loaded"
     tray >= 254 -> if (tray == 254) "External spool" else "External spool 2"
     tray >= 128 -> "AMS HT ${'A' + (tray - 128)}"
@@ -188,12 +192,12 @@ fun StudioPrintSheet(print: StudioPrint, p: Printer, close: () -> Unit) {
                 Spacer(Modifier.width(10.dp))
                 T("${f["id"]} · ${f["type"]}", 15.sp, modifier = Modifier.weight(1f))
                 if (spool != null) { SpoolDot(Color(spool.color)); Spacer(Modifier.width(8.dp)) }
-                T(if (Repo.demo && tray < 0) "Demo spool" else trayLabel(tray), 14.sp, if (tray < 0 && !Repo.demo) C.Red else C.Sub)
+                T(if (Repo.demo && tray < 0) "Demo spool" else trayLabel(tray, p.model == "H3C"), 14.sp, if (tray < 0 && !Repo.demo) C.Red else C.Sub)
                 if (spools.isNotEmpty()) { Spacer(Modifier.width(6.dp)); T("⌄", 18.sp, C.Sub) }
             }
             // The plate's temperatures are for the sliced type: say so when the chosen spool is another one.
             if (spool != null && !spool.type.equals(f["type"], ignoreCase = true)) {
-                T("${trayLabel(tray)} holds ${spool.type}; this plate was sliced for ${f["type"]}.", 13.sp, C.Orange, lh = 18.sp)
+                T("${trayLabel(tray, p.model == "H3C")} holds ${spool.type}; this plate was sliced for ${f["type"]}.", 13.sp, C.Orange, lh = 18.sp)
             }
         }
         if (!Repo.demo && trays.any { it < 0 }) {
@@ -201,7 +205,7 @@ fun StudioPrintSheet(print: StudioPrint, p: Printer, close: () -> Unit) {
             T(if (spools.isEmpty()) "Load this filament type on the printer, or pick the loaded one in Studio and slice again."
                 else "Tap the filament to choose a loaded spool, or load this type on the printer.", 13.sp, C.Sub, lh = 18.sp)
         }
-        if (!Repo.demo && savedLan == null) {
+        if (p.model != "H3C" && !Repo.demo && savedLan == null) {
             Gap(10.dp)
             OutlinedTextField(code, { code = it.trim() }, Modifier.fillMaxWidth(), enabled = !sending, singleLine = true,
                 label = { T("Printer access code", 14.sp, C.Sub) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -249,7 +253,7 @@ private fun SpoolPicker(filament: Map<String, String>, spools: List<Pair<Int, Sp
             spools.forEach { (tray, spool) ->
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { choose(tray) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     SpoolDot(Color(spool.color), 28.dp, bordered = false)
-                    Spacer(Modifier.width(10.dp)); T(trayLabel(tray), 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub)
+                    Spacer(Modifier.width(10.dp)); T(trayLabel(tray, spool.externalId != null), 14.sp, modifier = Modifier.weight(1f)); T(spool.type, 13.sp, C.Sub)
                     if (tray == current) { Spacer(Modifier.width(8.dp)); T("✓", 18.sp, C.Accent, FontWeight.Bold) }
                 }
             }

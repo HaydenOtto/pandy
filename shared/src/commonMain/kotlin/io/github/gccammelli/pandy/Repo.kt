@@ -70,7 +70,7 @@ object Repo {
             val sn = o["serial"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val ip = o["ip"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             val code = store.secrets.get("lan_code_$sn") ?: return@mapNotNull null
-            LanConfig(ip, sn, code, o["model"]?.jsonPrimitive?.contentOrNull ?: modelName(null, sn), o["name"]?.jsonPrimitive?.contentOrNull ?: "")
+            LanConfig(ip, sn, code, modelName(o["model"]?.jsonPrimitive?.contentOrNull, sn), o["name"]?.jsonPrimitive?.contentOrNull ?: "")
         }
     }.getOrDefault(emptyList())
     val lan: LanConfig? get() {
@@ -110,7 +110,7 @@ object Repo {
         val sn = store.settings.getString("lan_serial") ?: return
         val ip = store.settings.getString("lan_ip") ?: return
         val code = store.secrets.get("lan_code") ?: return
-        saveActive(LanConfig(ip, sn, code, store.settings.getString("lan_model") ?: modelName(null, sn), store.settings.getString("lan_name") ?: ""))
+        saveActive(LanConfig(ip, sn, code, modelName(store.settings.getString("lan_model"), sn), store.settings.getString("lan_name") ?: ""))
         store.secrets.set("lan_code", null)
     }
 

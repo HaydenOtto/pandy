@@ -33,20 +33,23 @@ internal fun RackSlots(p: Printer, a: AmsInfo, trays: List<Spool?>, select: ((Sp
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (rear) Spacer(Modifier.weight(0.47f))
             for (number in (if (rear) 2..8 else 1..9) step 2) {
-                val spool = trays.getOrNull(number - 1)
+                val stored = trays.getOrNull(number - 1)
+                val bypass = if (stored?.empty == true && tools.any { it.number == number && it.external && it.source?.ushr(8) == 256 - number })
+                    p.externalSpool(256 - number) else null
+                val spool = bypass ?: stored
                 val selected = spool?.active == true
                 val shape = RoundedCornerShape(10.dp)
                 val action = if (select != null && spool != null) Modifier.clickable { select(spool) } else Modifier
                 Column(Modifier.weight(1f).background(if (selected) C.AccentBg else C.Fill, shape)
                     .then(if (selected) Modifier.border(1.5.dp, C.Accent, shape) else Modifier)
                     .then(action).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    T("$number", 12.sp, if (selected) C.Accent else C.Text, FontWeight.Bold)
+                    T(if (bypass == null) "$number" else "$number Ext", 12.sp, if (selected) C.Accent else C.Text, FontWeight.Bold)
                     Gap(4.dp)
                     val loaded = spool?.known == true
                     val outline = Color(0xFF858585)
                     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
                         if (loaded) {
-                            Box(Modifier.fillMaxSize().background(Color(spool!!.color), CircleShape).border(1.dp, outline, CircleShape))
+                            Box(Modifier.fillMaxSize().background(Color(spool.color), CircleShape).border(1.dp, outline, CircleShape))
                             Box(Modifier.size(10.dp).background(C.Card, CircleShape).border(1.dp, outline, CircleShape))
                         } else {
                             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {

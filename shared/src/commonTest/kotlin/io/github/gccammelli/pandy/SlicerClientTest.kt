@@ -29,6 +29,16 @@ class SlicerClientTest {
     }
     private val info = """{"plates":[{"index":2,"seconds":123,"grams":4.5,"filaments":[{"type":"PLA","grams":4.5}]}]}"""
 
+    @Test fun h3cStopsBeforeSlicingOrUploading() = runTest {
+        HttpClient(MockEngine { error("Unexpected slicer request") }).use { http ->
+            val client = SlicerClient("slicer.local", "", http = http, storageFactory = { error("Unexpected upload") })
+            val error = assertFailsWith<ApiException> {
+                client.sliceAndUpload(byteArrayOf(1), 1, "model.3mf", printer.copy(model = "H3C"))
+            }
+            assertEquals(H3C_PRINT_BLOCK, error.message)
+        }
+    }
+
     @Test fun directSlicerNeverReceivesPrinterCredentialsAndUploadsLocally() = runTest {
         val storage = Storage()
         HttpClient(MockEngine { request ->

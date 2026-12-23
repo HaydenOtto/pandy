@@ -2,6 +2,7 @@ package io.github.gccammelli.pandy.ui
 
 import io.github.gccammelli.pandy.externalSpool
 import io.github.gccammelli.pandy.externalBadge
+import io.github.gccammelli.pandy.H3C_PRINT_BLOCK
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -204,13 +205,13 @@ fun ReprintSheet(p: Printer, f: CachedFile, close: () -> Unit) {
     val filaments = info?.filaments.orEmpty()
     val mapping = info?.let { autoMapping(p, it.filaments) }
     val missingMapping = filaments.isNotEmpty() && mapping == null
-    val canSend = infoLoaded && info != null && !busy && !p.printing && !missingMapping
+    val canSend = p.model != "H3C" && infoLoaded && info != null && !busy && !p.printing && !missingMapping
     Sheet(close, "Print", centeredTitle = true, confirm = if (busy) "Sending…" else "Send", confirmEnabled = canSend, onConfirm = {
-        if (busy) return@Sheet // a second tap can arrive before the button redraws as disabled
+        if (busy || !canSend) return@Sheet // a second tap can arrive before the button redraws as disabled
         busy = true
         Repo.act({ err(it); busy = false }) {
             val path = needHa().ensureOnPrinter(p.serial, f)
-            startPrint(p, path, info!!.plate, mapping, timelapse, leveling, flow)
+            startPrint(p, path, info.plate, mapping, timelapse, leveling, flow)
             busy = false
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { close(); Nav.stack.clear(); Nav.tab = 1 }
         }
@@ -228,7 +229,8 @@ fun ReprintSheet(p: Printer, f: CachedFile, close: () -> Unit) {
                 Icon(Icons.Outlined.Share, "Share", tint = C.Text, modifier = Modifier.size(20.dp))
             }
         }
-        if (!infoLoaded) T("Reading print settings…", 13.sp, C.Sub, modifier = Modifier.padding(top = 12.dp))
+        if (p.model == "H3C") T(H3C_PRINT_BLOCK, 13.sp, C.Sub, modifier = Modifier.padding(top = 12.dp))
+        else if (!infoLoaded) T("Reading print settings…", 13.sp, C.Sub, modifier = Modifier.padding(top = 12.dp))
         else if (info == null) T("Print settings could not be read, so this print is disabled.", 13.sp, C.Orange, modifier = Modifier.padding(top = 12.dp))
         else if (missingMapping) T("Load matching filament before sending this print.", 13.sp, C.Orange, modifier = Modifier.padding(top = 12.dp))
         val fil = filaments

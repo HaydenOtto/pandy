@@ -104,7 +104,7 @@ fun deepMerge(old: JsonObject, new: JsonObject): JsonObject = JsonObject(old + n
  * always sends) lists every AMS unit, so its list replaces the old one: unplugged units and fields the firmware
  * stopped sending go. Anything else is a delta that names only what changed: its units and their trays merge by id.
  */
-fun mergeReport(old: JsonObject, msg: JsonObject): JsonObject {
+fun mergeReport(old: JsonObject, msg: JsonObject, h3c: Boolean = false): JsonObject {
     val merged = deepMerge(old, msg)
     val print = msg.o("print") ?: return merged
     if (print.str("command") == "push_status" && (print.int("msg") ?: 0) == 0) return merged
@@ -113,13 +113,29 @@ fun mergeReport(old: JsonObject, msg: JsonObject): JsonObject {
     var current = merged.getValue("print").jsonObject
     val nozzles = print.o("device")?.o("nozzle")?.a("info")
     val last = previous.o("device")?.o("nozzle")?.a("info")
-    if (nozzles != null && last != null && nozzles.any { (it as? JsonObject)?.int("addr_id") != null }) {
-        val info = mergeById(last, nozzles, "addr_id", ::deepMerge)
+    if (h3c && nozzles != null && last != null) {
+        val tools = last.filterIsInstance<JsonObject>()
+        val updates = nozzles.filterIsInstance<JsonObject>().mapNotNull { delta ->
+            if ("addr_id" in delta) return@mapNotNull delta
+            val id = delta.int("id") ?: return@mapNotNull null
+            val address = tools.singleOrNull { it.int("id") == id }?.get("addr_id") ?: return@mapNotNull null
+            JsonObject(delta + ("addr_id" to address))
+        }
+        // A pickup may arrive before the return. Don't keep two mounted tools or a stale heat target.
+        val pickup = updates.singleOrNull { it.int("id") == 0 }?.int("addr_id")
+        val prior = JsonArray(tools.map {
+            if (pickup != null && it.int("id") == 0 && it.int("addr_id") != pickup)
+                JsonObject(it - "id" - "temp") else it
+        })
+        val info = mergeById(prior, JsonArray(updates), "addr_id") { prev, delta ->
+            val changed = "id" in delta && delta.int("id") != prev.int("id")
+            deepMerge(if (changed) JsonObject(prev - "temp") else prev, delta)
+        }
         current = deepMerge(current, buildJsonObject { putJsonObject("device") { putJsonObject("nozzle") { put("info", info) } } })
     }
     val virtual = print.a("vir_slot")
     val oldVirtual = previous.a("vir_slot")
-    if (virtual != null && oldVirtual != null && oldVirtual.any { (it as? JsonObject)?.int("id") in 247..253 }) {
+    if (h3c && virtual != null && oldVirtual != null) {
         current = JsonObject(current + ("vir_slot" to mergeById(oldVirtual, virtual) { prev, slot ->
             if (slot.keys.all { it == "id" || it == "state" }) slot else deepMerge(prev, slot)
         }))
@@ -131,7 +147,7 @@ fun mergeReport(old: JsonObject, msg: JsonObject): JsonObject {
         var u = deepMerge(prev, unit)
         val zones = unit.a("zone_info")
         val prior = prev.a("zone_info")
-        if (zones != null && prior != null)
+        if (h3c && zones != null && prior != null)
             u = JsonObject(u + ("zone_info" to mergeById(prior, zones, "zone_id", ::deepMerge)))
         val prevTrays = prev["tray"] as? JsonArray ?: return@mergeById u
         val trays = unit["tray"] as? JsonArray ?: return@mergeById u
@@ -399,7 +415,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
         }
     }
     // The H3C legacy fields can show a parked tool while another is printing.
-    val packed = mounted?.int("temp") ?: extruderInfo?.singleOrNull()?.int("temp")
+    val packed = mounted?.int("temp")
     val actual = if (h3c) packed?.and(65535)?.takeIf { it in 0..500 }?.toDouble() else p.dbl("nozzle_temper")
     val target = if (h3c) packed?.ushr(16)?.takeIf { it in 0..500 } else p.dbl("nozzle_target_temper")?.toInt()
     add("sensor", "nozzle_temp", actual)
@@ -422,8 +438,13 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     add("sensor", "subtask_name", p.str("subtask_name")?.takeIf { it.isNotBlank() })
     add("sensor", "gcode_file", p.str("gcode_file"))
     add("sensor", "printer_name", c.name.ifBlank { c.model })
-    (if (h3c) mounted?.str("diameter") else p.str("nozzle_diameter"))?.let { add("sensor", "nozzle_diameter", it) }
-    (if (h3c) mounted?.str("type") else p.str("nozzle_type"))?.let { add("sensor", "nozzle_type", nozzleTypeName(it)) }
+    if (h3c) {
+        add("sensor", "nozzle_diameter", mounted?.str("diameter"))
+        add("sensor", "nozzle_type", toolKind(mounted?.str("type")))
+    } else {
+        p.str("nozzle_diameter")?.let { add("sensor", "nozzle_diameter", it) }
+        p.str("nozzle_type")?.let { add("sensor", "nozzle_type", nozzleTypeName(it)) }
+    }
     p.str("wifi_signal")?.let { add("sensor", "wifi_signal", it.removeSuffix("dBm")) }
     add("sensor", "ip_address", c.ip)
     add("sensor", "serial", c.serial)
@@ -447,7 +468,7 @@ fun lanEntities(c: LanConfig, r: JsonObject, online: Boolean, job: LanJob? = nul
     // AMS units and the external spool.
     val ams = p.o("ams")
     val trayNow = ams?.str("tray_now")
-    val source = mounted?.int("snow")?.takeUnless { it == 65535 }
+    val source = mounted?.int("snow")?.takeIf { it in 0..65535 && !it.emptyInput() }
     val virtualSlots = p.a("vir_slot").orEmpty().filterIsInstance<JsonObject>()
     var htFallback = 0
     val modules = ((r.o("info") ?: p.o("info"))?.get("module") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -1006,7 +1027,7 @@ class DirectPrinter(
                     }) { text ->
                         val msg = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return@run
                         if (msg.o("print") == null && msg.o("info") == null) return@run
-                        report = mergeReport(report, msg)
+                        report = mergeReport(report, msg, config.model == "H3C")
                         lastReport = Clock.System.now().toEpochMilliseconds()
                         // A late report from a stopped attempt neither marks nor completes the next attempt's signal (they can share it).
                         if (msg.o("print")?.str("command") == "push_status") { if (link === l) { reported = true; first.complete(Unit) }; checkJob() }
@@ -1104,7 +1125,7 @@ class DirectPrinter(
         val service = path.removePrefix("/api/services/")
         if (config.model == "H3C" && service in setOf("bambu_lab/load_filament", "bambu_lab/unload_filament",
                 "bambu_lab/set_filament", "bambu_lab/print_project_file", "bambu_lab/start_filament_drying",
-                "bambu_lab/stop_filament_drying", "bambu_lab/select_extruder"))
+                "bambu_lab/stop_filament_drying", "bambu_lab/ams_user_setting", "bambu_lab/select_extruder"))
             throw ApiException("Use Bambu Studio for H3C PrintTool and spool commands")
         when (service) {
             "light/turn_on", "light/turn_off" -> publish(buildJsonObject {

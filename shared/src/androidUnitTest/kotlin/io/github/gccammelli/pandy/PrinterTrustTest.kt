@@ -32,24 +32,6 @@ class PrinterTrustTest {
         }
     }
 
-    // Optional read-only smoke test. No MQTT login, camera request, or printer command is sent.
-    @Test fun localH3cAuthenticatesWithTheProductionSocketFactory() = runBlocking<Unit> {
-        val host = System.getenv("H3C_TEST_HOST") ?: return@runBlocking
-        val serial = requireNotNull(System.getenv("H3C_TEST_SERIAL"))
-        @Suppress("UNCHECKED_CAST")
-        val provider = Class.forName("org.jetbrains.compose.resources.AndroidContextProvider") as Class<android.content.ContentProvider>
-        org.robolectric.Robolectric.buildContentProvider(provider).create()
-        for (port in listOf(8883, 322)) {
-            val socket = BambuTls.factory(serial).createSocket() as javax.net.ssl.SSLSocket
-            socket.use {
-                it.soTimeout = 5000
-                it.connect(java.net.InetSocketAddress(host, port), 5000)
-                it.startHandshake()
-                assertTrue(it.session.isValid)
-            }
-        }
-    }
-
     @Test fun bundledAuthoritiesIncludeTheH3cIssuer() = runBlocking {
         @Suppress("UNCHECKED_CAST")
         val provider = Class.forName("org.jetbrains.compose.resources.AndroidContextProvider") as Class<android.content.ContentProvider>

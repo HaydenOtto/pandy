@@ -434,6 +434,7 @@ class StudioIntegrationTest {
     @Test fun aPlateOnlyPrintsOnAReadyPrinterOfTheModelAndNozzleItWasSlicedFor() {
         val print = plate(filament(1, "PLA", "#FFFFFF"))
         assertNull(studioPrintBlock(print, printer()))
+        assertEquals(io.github.gccammelli.pandy.H3C_PRINT_BLOCK, studioPrintBlock(print, printer("H3C")))
         val name = printer().name
         assertEquals("$name is offline.", studioPrintBlock(print, printer("X1C", "binary_sensor.online" to "off")))
         assertEquals("$name is busy.", studioPrintBlock(print, printer("X1C", "sensor.print_status" to "running")))
@@ -585,6 +586,9 @@ class StudioIntegrationTest {
     }
 
     @Test fun traysAreNamedAsOnThePrinter() {
+        assertEquals("Tool 4", trayLabel(8195, h3c = true))
+        assertEquals("Ext 8", trayLabel(248, h3c = true))
+        assertEquals("Ext 1", trayLabel(255, h3c = true))
         assertEquals(listOf("AMS A1", "AMS A4", "AMS B1", "AMS D4", "AMS HT A", "AMS HT B", "External spool", "External spool 2", "No matching filament loaded"),
             listOf(0, 3, 4, 15, 128, 129, 254, 255, -1).map(::trayLabel))
     }

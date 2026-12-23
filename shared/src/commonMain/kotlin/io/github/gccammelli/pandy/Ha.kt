@@ -378,7 +378,8 @@ fun printersFrom(devs: JsonArray, ents: JsonArray): List<PrinterInfo> {
                 .mapNotNull { it.s("entity_id") }
         }.sortedBy { id -> if (id.contains("spool2", ignoreCase = true) || id.contains("spool_2", ignoreCase = true) || id.contains("external_2", ignoreCase = true) || id.contains("ext2", ignoreCase = true)) 1 else 0 }
         val serial = p.a("identifiers")!!.map { it.jsonArray }.first { (it[0] as JsonPrimitive).content == "bambu_lab" }[1].let { (it as JsonPrimitive).content }
-        PrinterInfo(p.s("id")!!, serial, p.s("name_by_user") ?: p.s("name") ?: serial, p.s("model") ?: "", p.s("sw_version"), keyed(p.s("id"), serial), ams, ext, extDev, extDevices.ifEmpty { listOfNotNull(extDev) })
+        val model = if (modelName(p.s("model"), serial) == "H3C") "H3C" else p.s("model").orEmpty()
+        PrinterInfo(p.s("id")!!, serial, p.s("name_by_user") ?: p.s("name") ?: serial, model, p.s("sw_version"), keyed(p.s("id"), serial), ams, ext, extDev, extDevices.ifEmpty { listOfNotNull(extDev) })
     }
 }
 
@@ -711,7 +712,8 @@ suspend fun HaBackend.ensureOnPrinter(serial: String, f: CachedFile): String {
 }
 
 /** Starts a print file that is on the printer. [amsMapping]: the AMS tray (0-based, AMS 1 = 0–3) for each filament. */
-suspend fun HaBackend.startPrint(p: Printer, path: String, plate: Int, amsMapping: List<Int>?, timelapse: Boolean, bedLeveling: Boolean, flowCali: Boolean, bedType: String = "auto") =
+suspend fun HaBackend.startPrint(p: Printer, path: String, plate: Int, amsMapping: List<Int>?, timelapse: Boolean, bedLeveling: Boolean, flowCali: Boolean, bedType: String = "auto") {
+    if (p.model == "H3C") throw ApiException(H3C_PRINT_BLOCK)
     bambu("print_project_file", p, buildJsonObject {
         put("filepath", path); put("plate", plate); put("timelapse", timelapse); put("bed_leveling", bedLeveling)
         put("flow_cali", flowCali); if (this@startPrint is DirectPrinter || (this@startPrint as? PreferPrimaryBackend)?.usingPrimary == true) put("bed_type", bedType); put("vibration_cali", false); put("layer_inspect", true)
@@ -719,6 +721,7 @@ suspend fun HaBackend.startPrint(p: Printer, path: String, plate: Int, amsMappin
         put("use_ams", useAms)
         if (useAms) put("ams_mapping", amsMapping!!.joinToString(","))
     })
+}
 
 fun isDualNozzleModel(model: String): Boolean =
     model.contains("2D", ignoreCase = true) || model.startsWith("H2C", ignoreCase = true) || model.startsWith("H2D", ignoreCase = true)

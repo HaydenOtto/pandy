@@ -2,6 +2,7 @@ package io.github.gccammelli.pandy.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import io.github.gccammelli.pandy.H3C_PRINT_BLOCK
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -130,7 +131,7 @@ fun MakerWorld(modifier: Modifier, site: io.github.gccammelli.pandy.ModelSite) {
     val platform = LocalPlatform.current
     val st by Repo.state.collectAsState()
     // Thingiverse and Printables always get Pandy's Print beside their downloads; the print sheet says what is still missing.
-    web.canPrint = io.github.gccammelli.pandy.canPrintFromPage(site, st.printer()?.let { if (it.online && !it.controlBlocked) io.github.gccammelli.pandy.PrinterAvailability.Ready else io.github.gccammelli.pandy.PrinterAvailability.Unavailable } ?: io.github.gccammelli.pandy.PrinterAvailability.None)
+    web.canPrint = io.github.gccammelli.pandy.canPrintFromPage(site, st.printer()?.let { if (it.model != "H3C" && it.online && !it.controlBlocked) io.github.gccammelli.pandy.PrinterAvailability.Ready else io.github.gccammelli.pandy.PrinterAvailability.Unavailable } ?: io.github.gccammelli.pandy.PrinterAvailability.None)
     web.overlayBack = if (printDownload != null) (sheetBack ?: { printDownload = null }) else null
     Box(modifier) {
         WebPage(site.home, Modifier.fillMaxSize(), onDownload = { d ->
@@ -306,6 +307,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
     val slicer = slicerClient
 
     fun beginPrint() {
+        if (p.model == "H3C") return err(H3C_PRINT_BLOCK)
         val bytes = data ?: return
         val projectNow = project ?: return err("The model is still loading")
         val to = lan ?: return err("Enter the printer's access code")
@@ -339,7 +341,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         throw ApiException("Pandy could not refresh the printer after slicing. Review the print and try again.")
                     }
-                    if (current == null || current.serial != p.serial || !current.online || current.printing || current.controlBlocked) throw ApiException("The selected printer is no longer ready. Review the print and try again.")
+                    if (current == null || current.model == "H3C" || current.serial != p.serial || !current.online || current.printing || current.controlBlocked) throw ApiException("The selected printer is no longer ready. Review the print and try again.")
                     val filename = "pandy-${kotlin.random.Random.nextLong().toULong()}.gcode.3mf"
                     val remotePath = withContext(Dispatchers.Default) { io.github.gccammelli.pandy.printerStorage(to).uploadPrint(to.serial, filename, output, usbCache = to.model == "P2S") }
                     remotePath to details
@@ -398,6 +400,7 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
     val manualReady = presets && pr.filaments.isNotEmpty() && pr.filaments.all { (type, colour) -> manualMapping[filamentKey(type, colour)] in validSlots }
     val mappingReady = pr.filaments.isEmpty() || auto != null || p.unmatchedFallbackTray() >= 0 || manualReady
     val setupNote = when {
+        p.model == "H3C" -> H3C_PRINT_BLOCK
         !p.online -> "${p.name} is offline."
         p.controlBlocked -> io.github.gccammelli.pandy.CONTROL_BLOCKED
         phone && !phoneAvailable -> "Printing models needs the Pandy slicer plugin on this phone."
@@ -422,11 +425,11 @@ fun PrintModelSheet(d: WebDownload, close: () -> Unit, slicerClient: io.github.g
             slicerSettingsCount = slicerSettings.size, openSlicerSettings = { view = PrepareView.SlicerSettings },
             print = {
                 confirmPrint = true
-            }, step = step, needsAccessCode = !Repo.demo && savedLan == null, canPrint = Repo.demo || (step == Step.Ready && p.online && !p.controlBlocked && lan != null && (if (phone) phoneAvailable else slicer != null) && mappingReady), code = code,
+            }, step = step, needsAccessCode = p.model != "H3C" && !Repo.demo && savedLan == null, canPrint = Repo.demo || (p.model != "H3C" && step == Step.Ready && p.online && !p.controlBlocked && lan != null && (if (phone) phoneAvailable else slicer != null) && mappingReady), code = code,
             setCode = { code = it }, modelNotice = shortModel(pr.printerModel)?.takeIf { it != p.model }?.let { "Prepared for ${p.model}; the designer's ${it} profile will be converted by Pandy Slicer." },
-            setupNote = setupNote, setupGuide = setupGuide, help = { help = it }, printFailure = printFailure,
+            setupNote = setupNote, setupGuide = setupGuide.takeUnless { p.model == "H3C" }, help = { help = it }, printFailure = printFailure,
             // Studio's tab offers the plugin while it is missing.
-            getSlicer = if (phone && !phoneAvailable && platform.studio != null) ({ close(); Nav.stack.clear(); Nav.tab = io.github.gccammelli.pandy.studio.ui.STUDIO_TAB }) else null,
+            getSlicer = if (p.model != "H3C" && phone && !phoneAvailable && platform.studio != null) ({ close(); Nav.stack.clear(); Nav.tab = io.github.gccammelli.pandy.studio.ui.STUDIO_TAB }) else null,
             openInStudio = studioModel?.let { model -> { close(); io.github.gccammelli.pandy.studio.ui.StudioSession.open(name + if (stlSource != null) ".stl" else ".3mf", model, project = false, plate = plate); Unit } },
         )
         PrepareView.Preview -> PreviewView(p, pr, plate, auto, manualMapping, presets, plainColor = pickedSpool?.second?.color, back = { view = PrepareView.Prepare })
